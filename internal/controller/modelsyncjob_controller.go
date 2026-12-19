@@ -41,6 +41,7 @@ import (
 const (
 	defaultPublishImage         = "ghcr.io/scclabs/modelhub:latest"
 	defaultMaxConcurrentPerPool = 2
+	defaultSyncJobBackoffLimit  = int32(5)
 	syncRequeueDelay            = 15 * time.Second
 )
 
@@ -282,7 +283,7 @@ func (r *ModelSyncJobReconciler) buildJob(sj *modelhubv1alpha1.ModelSyncJob, job
 	}
 
 	volMount := corev1.VolumeMount{Name: "pool", MountPath: "/pool"}
-	backoff := int32(2)
+	backoff := defaultSyncJobBackoffLimit
 	nonRoot := true
 	userID := int64(65532)
 	allowPriv := false

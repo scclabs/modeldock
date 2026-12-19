@@ -156,6 +156,9 @@ func TestModelSyncJobReconciler(t *testing.T) {
 	if err := cl.Get(ctx, types.NamespacedName{Namespace: "modelhub-system", Name: "msync-sync-qwen"}, job); err != nil {
 		t.Fatalf("expected batch Job to be created: %v", err)
 	}
+	if job.Spec.BackoffLimit == nil || *job.Spec.BackoffLimit != defaultSyncJobBackoffLimit {
+		t.Fatalf("BackoffLimit=%v, want %d", job.Spec.BackoffLimit, defaultSyncJobBackoffLimit)
+	}
 
 	// Simulate Job completion and reconcile again.
 	job.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}}

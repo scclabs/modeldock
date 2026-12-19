@@ -129,7 +129,7 @@ func (p *progressTracker) Stop() {
 }
 
 func (p *progressTracker) logProgress(rateBytesPerSec float64) {
-	done := p.doneBytes.Load()
+	done := max(p.doneBytes.Load(), 0)
 	completed := p.completedItems.Load()
 	if p.totalBytes > 0 {
 		pct := min(float64(done)*100/float64(p.totalBytes), 100.0)
@@ -142,11 +142,24 @@ func (p *progressTracker) logProgress(rateBytesPerSec float64) {
 		formatBytes(done), completed, p.totalItems, p.itemLabel, formatRate(rateBytesPerSec))
 }
 
-func (p *progressTracker) AddResumed(n int64) {
-	if p == nil || n <= 0 {
+func (p *progressTracker) AddDone(delta int64) {
+	if p == nil || delta == 0 {
 		return
 	}
-	p.doneBytes.Add(n)
+	p.doneBytes.Add(delta)
+}
+
+func (p *progressTracker) FileRetrying(name string, attempt, maxAttempts int, delay time.Duration, resumed int64, err error) {
+	if p == nil {
+		return
+	}
+	if resumed > 0 {
+		p.logf("retrying %s (attempt %d/%d, retry_in=%s, resumed=%s, err=%v)",
+			name, attempt, maxAttempts, delay.Round(time.Millisecond), formatBytes(resumed), err)
+		return
+	}
+	p.logf("retrying %s (attempt %d/%d, retry_in=%s, err=%v)",
+		name, attempt, maxAttempts, delay.Round(time.Millisecond), err)
 }
 
 func (p *progressTracker) addTransferred(n int64) {

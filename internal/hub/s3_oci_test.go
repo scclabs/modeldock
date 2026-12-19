@@ -60,6 +60,7 @@ func TestDownloadS3(t *testing.T) {
 	}))
 	defer srv.Close()
 
+	var progressBuf bytes.Buffer
 	outDir := t.TempDir()
 	res, err := Download(context.Background(), Options{
 		Provider:        ProviderS3,
@@ -71,12 +72,17 @@ func TestDownloadS3(t *testing.T) {
 		SecretAccessKey: "SECRETEXAMPLE",
 		OutDir:          outDir,
 		HTTPClient:      srv.Client(),
+		ProgressWriter:  &progressBuf,
 	})
 	if err != nil {
 		t.Fatalf("Download S3 failed: %v", err)
 	}
 	if res.Downloaded != 2 || res.Files != 2 {
 		t.Fatalf("unexpected result: %+v", res)
+	}
+	if !strings.Contains(progressBuf.String(), "downloading s3://my-bucket/models/qwen: 2 files") ||
+		strings.Count(progressBuf.String(), "completed [") != 2 {
+		t.Fatalf("unexpected S3 progress log:\n%s", progressBuf.String())
 	}
 	if !strings.HasPrefix(gotAuth, "AWS4-HMAC-SHA256 ") {
 		t.Fatalf("expected SigV4 Authorization header, got %q", gotAuth)
@@ -155,19 +161,25 @@ func TestDownloadOCI(t *testing.T) {
 	}))
 	defer srv.Close()
 
+	var ociProgress bytes.Buffer
 	outDir := t.TempDir()
 	res, err := Download(context.Background(), Options{
-		Provider:   ProviderOCI,
-		Endpoint:   srv.URL,
-		RepoID:     "registry.local/org/qwen:v1",
-		OutDir:     outDir,
-		HTTPClient: srv.Client(),
+		Provider:       ProviderOCI,
+		Endpoint:       srv.URL,
+		RepoID:         "registry.local/org/qwen:v1",
+		OutDir:         outDir,
+		HTTPClient:     srv.Client(),
+		ProgressWriter: &ociProgress,
 	})
 	if err != nil {
 		t.Fatalf("Download OCI failed: %v", err)
 	}
 	if res.Files != 2 || res.Revision != "sha256:manifest123" {
 		t.Fatalf("unexpected OCI result: %+v", res)
+	}
+	if !strings.Contains(ociProgress.String(), "downloading registry.local/org/qwen:v1@sha256:manifest123: 2 layers") ||
+		strings.Count(ociProgress.String(), "completed [") != 2 {
+		t.Fatalf("unexpected OCI progress log:\n%s", ociProgress.String())
 	}
 	gotCfg, err := os.ReadFile(filepath.Join(outDir, "config.json"))
 	if err != nil || string(gotCfg) != string(cfgData) {

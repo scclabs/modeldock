@@ -76,6 +76,7 @@ const (
 	defaultRecommendedEngine = "vllm"
 	precisionFP8             = "FP8"
 	precisionINT8            = "INT8"
+	precisionUnknown         = "Unknown"
 )
 
 var defaultTrainingStateExcludes = []string{
@@ -298,10 +299,18 @@ func PopulateMetadataFromDir(dir string, artifactType modelhubv1alpha1.ArtifactT
 			if ct, ok := tok["chat_template"]; ok && ct != nil && ct != "" {
 				res.ServingProfile.HasChatTemplate = true
 			}
+			if hasAutoMap(tok) {
+				res.ServingProfile.RequiresTrustRemoteCode = true
+			}
 		}
 	}
 	if _, err := readRegularFileWithin(dir, "chat_template.jinja"); err == nil {
 		res.ServingProfile.HasChatTemplate = true
+	}
+
+	// Custom model/tokenizer Python modules in the model directory require trust_remote_code.
+	if !res.ServingProfile.RequiresTrustRemoteCode && hasCustomPythonModule(dir, res.ConfigFiles) {
+		res.ServingProfile.RequiresTrustRemoteCode = true
 	}
 
 	// Check LoRA adapter_config.json.
@@ -326,6 +335,8 @@ func ParseModelConfigJSON(raw []byte, sp *modelhubv1alpha1.ServingProfile) {
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return
 	}
+	textCfg, _ := cfg["text_config"].(map[string]any)
+
 	if archs, ok := cfg["architectures"].([]any); ok && len(archs) > 0 {
 		if s, ok := archs[0].(string); ok {
 			sp.Architecture = s
@@ -336,16 +347,24 @@ func ParseModelConfigJSON(raw []byte, sp *modelhubv1alpha1.ServingProfile) {
 			sp.Architecture = mt
 		}
 	}
-	if mpe, ok := cfg["max_position_embeddings"].(float64); ok && mpe > 0 {
-		sp.MaxPositionEmbeddings = int32(mpe)
+	if mpe := extractMaxPositionEmbeddings(cfg); mpe > 0 {
+		sp.MaxPositionEmbeddings = mpe
+	} else if mpe := extractMaxPositionEmbeddings(textCfg); mpe > 0 {
+		sp.MaxPositionEmbeddings = mpe
 	}
-	if _, hasAutoMap := cfg["auto_map"]; hasAutoMap {
+	if hasAutoMap(cfg) || hasAutoMap(textCfg) {
 		sp.RequiresTrustRemoteCode = true
 	}
-	if dtype, ok := cfg["torch_dtype"].(string); ok {
-		sp.Precision = normalizePrecision(dtype)
+	if p := extractConfigPrecision(cfg); p != "" {
+		sp.Precision = p
+	} else if p := extractConfigPrecision(textCfg); p != "" {
+		sp.Precision = p
 	}
-	if qcfg, ok := cfg["quantization_config"].(map[string]any); ok {
+	qcfg, ok := cfg["quantization_config"].(map[string]any)
+	if !ok && textCfg != nil {
+		qcfg, ok = textCfg["quantization_config"].(map[string]any)
+	}
+	if ok {
 		if qm, ok := qcfg["quant_method"].(string); ok {
 			bits, _ := qcfg["bits"].(float64)
 			switch strings.ToLower(qm) {
@@ -364,10 +383,88 @@ func ParseModelConfigJSON(raw []byte, sp *modelhubv1alpha1.ServingProfile) {
 	}
 	// Estimate parameter count from Transformer config if available.
 	if sp.ParameterSize == "" {
-		if est := estimateParamsFromConfig(cfg); est > 0 {
+		est := estimateParamsFromConfig(cfg)
+		if est == 0 && textCfg != nil {
+			est = estimateParamsFromConfig(textCfg)
+		}
+		if est > 0 {
 			sp.ParameterSize = FormatParamCount(est)
 		}
 	}
+}
+
+func extractMaxPositionEmbeddings(cfg map[string]any) int32 {
+	if cfg == nil {
+		return 0
+	}
+	if mpe, ok := cfg["max_position_embeddings"].(float64); ok && mpe > 0 && mpe <= math.MaxInt32 {
+		return int32(mpe)
+	}
+	return 0
+}
+
+func extractConfigPrecision(cfg map[string]any) string {
+	if cfg == nil {
+		return ""
+	}
+	for _, key := range []string{"torch_dtype", "dtype"} {
+		if dtype, ok := cfg[key].(string); ok && strings.TrimSpace(dtype) != "" {
+			if p := normalizePrecision(dtype); p != precisionUnknown {
+				return p
+			}
+		}
+	}
+	return ""
+}
+
+func hasAutoMap(cfg map[string]any) bool {
+	if cfg == nil {
+		return false
+	}
+	v, ok := cfg["auto_map"]
+	if !ok || v == nil {
+		return false
+	}
+	if m, isMap := v.(map[string]any); isMap {
+		return len(m) > 0
+	}
+	return true
+}
+
+func hasCustomPythonModule(dir string, configFiles []ConfigFile) bool {
+	if len(configFiles) > 0 {
+		for _, cf := range configFiles {
+			if strings.HasSuffix(strings.ToLower(cf.RelPath), ".py") {
+				return true
+			}
+		}
+		return false
+	}
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return false
+	}
+	entries, err := os.ReadDir(realDir)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".py") {
+			continue
+		}
+		resolved, err := filepath.EvalSymlinks(filepath.Join(realDir, entry.Name()))
+		if err != nil {
+			continue
+		}
+		rel, err := filepath.Rel(realDir, resolved)
+		if err != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+			continue
+		}
+		if fi, err := os.Stat(resolved); err == nil && !fi.IsDir() {
+			return true
+		}
+	}
+	return false
 }
 
 // ParseAdapterConfigJSON parses PEFT adapter_config.json into LoRASpec.
@@ -525,7 +622,7 @@ func FinalizeServingProfile(
 		sp.Precision = normalizePrecision(primaryDtype)
 	}
 	if sp.Precision == "" {
-		sp.Precision = "Unknown"
+		sp.Precision = precisionUnknown
 	}
 	if sp.ParameterSize == "" && totalParams > 0 {
 		sp.ParameterSize = FormatParamCount(totalParams)
@@ -637,11 +734,14 @@ func normalizePrecision(s string) string {
 	case "I8", precisionINT8:
 		return precisionINT8
 	default:
-		return "Unknown"
+		return precisionUnknown
 	}
 }
 
 func estimateParamsFromConfig(cfg map[string]any) int64 {
+	if cfg == nil {
+		return 0
+	}
 	h, _ := cfg["hidden_size"].(float64)
 	l, _ := cfg["num_hidden_layers"].(float64)
 	v, _ := cfg["vocab_size"].(float64)
@@ -649,12 +749,37 @@ func estimateParamsFromConfig(cfg map[string]any) int64 {
 	if h <= 0 || l <= 0 {
 		return 0
 	}
-	if inter <= 0 {
-		inter = 4 * h
+	numExperts := extractFirstPositiveFloat(cfg, "num_experts", "n_routed_experts", "num_local_experts")
+	var ffn float64
+	if numExperts > 0 {
+		moeInter, _ := cfg["moe_intermediate_size"].(float64)
+		if moeInter <= 0 {
+			if inter > 0 {
+				moeInter = inter
+			} else {
+				moeInter = 4 * h
+			}
+		}
+		sharedInter, _ := cfg["shared_expert_intermediate_size"].(float64)
+		ffn = numExperts*3*h*moeInter + 3*h*sharedInter
+	} else {
+		if inter <= 0 {
+			inter = 4 * h
+		}
+		ffn = 3 * h * inter
 	}
-	// Rough Transformer parameter count: embed + L * (4*h^2 + 3*h*inter)
-	total := v*h + l*(4*h*h+3*h*inter)
+	// Rough Transformer parameter count: embed + L * (4*h^2 + ffn)
+	total := v*h + l*(4*h*h+ffn)
 	return int64(total)
+}
+
+func extractFirstPositiveFloat(cfg map[string]any, keys ...string) float64 {
+	for _, k := range keys {
+		if v, ok := cfg[k].(float64); ok && v > 0 {
+			return v
+		}
+	}
+	return 0
 }
 
 // FormatParamCount renders an integer parameter count like "7B", "32B", or "150M".

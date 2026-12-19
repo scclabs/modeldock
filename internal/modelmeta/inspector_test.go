@@ -225,3 +225,222 @@ func TestInspectDirInternalSymlinksUseTargetStat(t *testing.T) {
 		}
 	}
 }
+
+func TestInspectDirQwen4NestedMultimodalConfig(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cfg := `{
+  "architectures": ["Qwen4MoeForConditionalGeneration"],
+  "model_type": "qwen4_moe",
+  "transformers_version": "5.1.0",
+  "text_config": {
+    "model_type": "qwen4_moe_text",
+    "dtype": "bfloat16",
+    "max_position_embeddings": 1048576,
+    "hidden_size": 2048,
+    "num_hidden_layers": 40,
+    "vocab_size": 248320,
+    "num_experts": 256,
+    "moe_intermediate_size": 512,
+    "shared_expert_intermediate_size": 512
+  },
+  "vision_config": {
+    "depth": 27,
+    "hidden_size": 1152
+  }
+}`
+	write("config.json", cfg)
+	write("tokenizer_config.json", `{"tokenizer_class":"Qwen2Tokenizer"}`)
+	write("chat_template.jinja", `{% for m in messages %}{{ m.content }}{% endfor %}`)
+	write("encoding_qwen4.py", "# custom Qwen4 tokenizer/encoding module\n")
+
+	stBytes := BuildValidSafetensors(t, "model.embed_tokens.weight", "BF16", []int64{1024, 1024}, 2048)
+	if err := os.WriteFile(filepath.Join(dir, "model-00001-of-00001.safetensors"), stBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	write("model.safetensors.index.json", `{"weight_map":{"model.embed_tokens.weight":"model-00001-of-00001.safetensors"}}`)
+
+	res, err := modelmeta.InspectDir(dir, modelhubv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{Strict: true})
+	if err != nil {
+		t.Fatalf("InspectDir failed: %v", err)
+	}
+	sp := res.ServingProfile
+	if sp.Architecture != "Qwen4MoeForConditionalGeneration" {
+		t.Errorf("Architecture = %q, want Qwen4MoeForConditionalGeneration", sp.Architecture)
+	}
+	if sp.Precision != "BF16" {
+		t.Errorf("Precision = %q, want BF16", sp.Precision)
+	}
+	if sp.MaxPositionEmbeddings != 1048576 {
+		t.Errorf("MaxPositionEmbeddings = %d, want 1048576", sp.MaxPositionEmbeddings)
+	}
+	if !sp.RequiresTrustRemoteCode {
+		t.Errorf("RequiresTrustRemoteCode = false, want true (encoding_qwen4.py present)")
+	}
+	if !sp.HasChatTemplate {
+		t.Errorf("HasChatTemplate = false, want true (chat_template.jinja present)")
+	}
+	if sp.ParameterSize != "33.5B" {
+		t.Errorf("ParameterSize = %q, want 33.5B", sp.ParameterSize)
+	}
+}
+
+func TestParseModelConfigJSONNestedAndDtypeFallbacks(t *testing.T) {
+	tests := []struct {
+		name            string
+		raw             string
+		wantArch        string
+		wantPrecision   string
+		wantMaxPos      int32
+		wantParamSize   string
+		wantTrustRemote bool
+	}{
+		{
+			name:          "top-level dtype without torch_dtype",
+			raw:           `{"model_type":"qwen4_moe","dtype":"float16","max_position_embeddings":65536}`,
+			wantArch:      "qwen4_moe",
+			wantPrecision: "FP16",
+			wantMaxPos:    65536,
+		},
+		{
+			name:          "nested text_config torch_dtype and dense params",
+			raw:           `{"architectures":["Gemma3ForConditionalGeneration"],"text_config":{"torch_dtype":"bfloat16","max_position_embeddings":131072,"hidden_size":2048,"num_hidden_layers":24,"vocab_size":64000,"intermediate_size":8192}}`,
+			wantArch:      "Gemma3ForConditionalGeneration",
+			wantPrecision: "BF16",
+			wantMaxPos:    131072,
+			wantParamSize: "1.7B",
+		},
+		{
+			name:          "top-level fields override text_config",
+			raw:           `{"architectures":["VLMForConditionalGeneration"],"torch_dtype":"float16","max_position_embeddings":32768,"text_config":{"dtype":"bfloat16","max_position_embeddings":131072}}`,
+			wantArch:      "VLMForConditionalGeneration",
+			wantPrecision: "FP16",
+			wantMaxPos:    32768,
+		},
+		{
+			name:          "nested text_config quantization_config",
+			raw:           `{"architectures":["Qwen4MoeForConditionalGeneration"],"text_config":{"dtype":"bfloat16","quantization_config":{"quant_method":"fp8"}}}`,
+			wantArch:      "Qwen4MoeForConditionalGeneration",
+			wantPrecision: "FP8",
+		},
+		{
+			name:            "null and empty auto_map do not force trust_remote_code",
+			raw:             `{"model_type":"llama","auto_map":null,"text_config":{"auto_map":{}}}`,
+			wantArch:        "llama",
+			wantTrustRemote: false,
+		},
+		{
+			name:            "nested text_config auto_map sets trust_remote_code",
+			raw:             `{"model_type":"custom_vlm","text_config":{"auto_map":{"AutoModel":"modeling_custom.CustomModel"}}}`,
+			wantArch:        "custom_vlm",
+			wantTrustRemote: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			sp := &modelhubv1alpha1.ServingProfile{}
+			modelmeta.ParseModelConfigJSON([]byte(tc.raw), sp)
+			if sp.Architecture != tc.wantArch {
+				t.Errorf("Architecture = %q, want %q", sp.Architecture, tc.wantArch)
+			}
+			if sp.Precision != tc.wantPrecision {
+				t.Errorf("Precision = %q, want %q", sp.Precision, tc.wantPrecision)
+			}
+			if sp.MaxPositionEmbeddings != tc.wantMaxPos {
+				t.Errorf("MaxPositionEmbeddings = %d, want %d", sp.MaxPositionEmbeddings, tc.wantMaxPos)
+			}
+			if sp.ParameterSize != tc.wantParamSize {
+				t.Errorf("ParameterSize = %q, want %q", sp.ParameterSize, tc.wantParamSize)
+			}
+			if sp.RequiresTrustRemoteCode != tc.wantTrustRemote {
+				t.Errorf("RequiresTrustRemoteCode = %v, want %v", sp.RequiresTrustRemoteCode, tc.wantTrustRemote)
+			}
+		})
+	}
+}
+
+func TestPopulateMetadataTrustRemoteCodeDetection(t *testing.T) {
+	t.Run("tokenizer_config auto_map", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"architectures":["CustomForCausalLM"]}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		tokCfg := `{"auto_map":{"AutoTokenizer":["tokenization_custom.CustomTokenizer",null]}}`
+		if err := os.WriteFile(filepath.Join(dir, "tokenizer_config.json"), []byte(tokCfg), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "model.safetensors"), BuildValidSafetensors(t, "w", "BF16", []int64{8}, 16), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		res, err := modelmeta.InspectDir(dir, modelhubv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{})
+		if err != nil {
+			t.Fatalf("InspectDir failed: %v", err)
+		}
+		if !res.ServingProfile.RequiresTrustRemoteCode {
+			t.Fatal("expected RequiresTrustRemoteCode=true when tokenizer_config.json has auto_map")
+		}
+	})
+
+	for _, pyName := range []string{"modeling_custom.py", "tokenization_custom.py", "encoding_qwen4.py"} {
+		t.Run("python module "+pyName, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"architectures":["CustomForCausalLM"]}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, pyName), []byte("pass\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "model.safetensors"), BuildValidSafetensors(t, "w", "BF16", []int64{8}, 16), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			res, err := modelmeta.InspectDir(dir, modelhubv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{})
+			if err != nil {
+				t.Fatalf("InspectDir failed: %v", err)
+			}
+			if !res.ServingProfile.RequiresTrustRemoteCode {
+				t.Fatalf("expected RequiresTrustRemoteCode=true when %s is present", pyName)
+			}
+		})
+	}
+
+	t.Run("direct PopulateMetadataFromDir without pre-populated ConfigFiles", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "encoding_qwen4.py"), []byte("pass\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		res := &modelmeta.InspectionResult{}
+		if err := modelmeta.PopulateMetadataFromDir(dir, modelhubv1alpha1.ArtifactTypeFullWeight, res); err != nil {
+			t.Fatalf("PopulateMetadataFromDir failed: %v", err)
+		}
+		if !res.ServingProfile.RequiresTrustRemoteCode {
+			t.Fatal("expected RequiresTrustRemoteCode=true for direct PopulateMetadataFromDir call")
+		}
+	})
+
+	t.Run("standard model without python modules or auto_map", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"architectures":["Qwen3ForCausalLM"],"torch_dtype":"bfloat16"}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "tokenizer_config.json"), []byte(`{"tokenizer_class":"Qwen2Tokenizer"}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "model.safetensors"), BuildValidSafetensors(t, "w", "BF16", []int64{8}, 16), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		res, err := modelmeta.InspectDir(dir, modelhubv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{})
+		if err != nil {
+			t.Fatalf("InspectDir failed: %v", err)
+		}
+		if res.ServingProfile.RequiresTrustRemoteCode {
+			t.Fatal("expected RequiresTrustRemoteCode=false for standard model")
+		}
+	})
+}

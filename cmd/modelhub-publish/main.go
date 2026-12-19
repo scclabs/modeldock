@@ -344,6 +344,7 @@ func runDownload(ctx context.Context, o options) error {
 		Include:               splitList(o.include),
 		Exclude:               splitList(o.exclude),
 		IncludeTrainingStates: o.includeTrainingStates,
+		ProgressWriter:        os.Stdout,
 	})
 	if err != nil {
 		return err

@@ -86,6 +86,11 @@ type Options struct {
 	// IncludeTrainingStates keeps optimizer / scheduler / rng state files.
 	IncludeTrainingStates bool
 	HTTPClient            *http.Client
+	// ProgressWriter receives human-readable download progress logs when non-nil.
+	ProgressWriter io.Writer
+	// ProgressInterval controls how often periodic progress summaries are emitted
+	// during long downloads. Defaults to 15s when zero or negative.
+	ProgressInterval time.Duration
 }
 
 // File is one entry of a hub repository.
@@ -219,9 +224,14 @@ func Download(ctx context.Context, opts Options) (*Result, error) {
 		return nil, err
 	}
 
+	prog := newProgressTracker(opts.ProgressWriter, opts.ProgressInterval, "files", len(files), sumFileSizes(files))
+	prog.Start(opts.RepoID, rev, opts.Concurrency)
+
 	var bytes, skipped, downloaded atomic.Int64
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(opts.Concurrency)
+	prog.StartTicker(gctx)
+	defer prog.Stop()
 	for _, f := range files {
 		g.Go(func() error {
 			dst, err := safeJoin(realOut, f.Path)
@@ -238,9 +248,10 @@ func Download(ctx context.Context, opts Options) (*Result, error) {
 			if done {
 				skipped.Add(1)
 				bytes.Add(f.Size)
+				prog.FileSkipped(f.Path, f.Size)
 				return nil
 			}
-			n, err := fetch(gctx, hc, f, dst, opts.Token)
+			n, err := fetch(gctx, hc, f, dst, opts.Token, prog)
 			if err != nil {
 				return fmt.Errorf("download %s: %w", f.Path, err)
 			}
@@ -451,7 +462,8 @@ func getJSON(ctx context.Context, hc *http.Client, rawURL, token string) ([]byte
 
 // fetch downloads f into dst through dst.part, resuming a partial file with
 // a Range request, and verifies size and sha256 before the final rename.
-func fetch(ctx context.Context, hc *http.Client, f File, dst, token string) (int64, error) {
+func fetch(ctx context.Context, hc *http.Client, f File, dst, token string, prog *progressTracker) (int64, error) {
+	fileStart := time.Now()
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return 0, err
 	}
@@ -485,9 +497,12 @@ func fetch(ctx context.Context, hc *http.Client, f File, dst, token string) (int
 
 	flags := os.O_CREATE | os.O_WRONLY
 	remaining := f.Size
+	var resumed int64
 	switch resp.StatusCode {
 	case http.StatusPartialContent:
 		flags |= os.O_APPEND
+		resumed = offset
+		prog.AddResumed(resumed)
 		if f.Size > 0 {
 			remaining = f.Size - offset
 		}
@@ -496,9 +511,12 @@ func fetch(ctx context.Context, hc *http.Client, f File, dst, token string) (int
 		flags |= os.O_TRUNC
 	case http.StatusRequestedRangeNotSatisfiable:
 		// The part file is already complete.
+		resumed = offset
+		prog.AddResumed(resumed)
 	default:
 		return 0, fmt.Errorf("GET %s returned %d", f.URL, resp.StatusCode)
 	}
+	var transferred int64
 	if resp.StatusCode != http.StatusRequestedRangeNotSatisfiable {
 		out, err := os.OpenFile(part, flags, 0o644)
 		if err != nil {
@@ -508,6 +526,7 @@ func fetch(ctx context.Context, hc *http.Client, f File, dst, token string) (int
 		if remaining > 0 {
 			reader = io.LimitReader(resp.Body, remaining+1)
 		}
+		reader = prog.wrapReader(reader, &transferred)
 		bufPtr := hashBufPool.Get().(*[]byte)
 		_, err = io.CopyBuffer(out, reader, *bufPtr)
 		hashBufPool.Put(bufPtr)
@@ -530,6 +549,7 @@ func fetch(ctx context.Context, hc *http.Client, f File, dst, token string) (int
 	if err != nil {
 		return 0, err
 	}
+	prog.FileCompleted(f.Path, st.Size(), resumed, transferred, time.Since(fileStart))
 	return st.Size(), nil
 }
 

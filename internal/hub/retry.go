@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -34,6 +35,7 @@ const (
 	defaultRetryBaseDelay   = 2 * time.Second
 	maxRetryDelay           = 30 * time.Second
 	maxStalledResumeRetries = 3
+	maxFullRestartRetries   = 2
 )
 
 var (
@@ -55,6 +57,22 @@ type attemptResult struct {
 	disp          fetchDisposition
 	retryAfter    time.Duration
 	bodyAttempted bool
+	fullRestart   bool
+}
+
+type retryCounters struct {
+	stalledResumes        int
+	fullRestarts          int
+	consecutiveNoProgress int
+	highWaterOffset       int64
+}
+
+type responseWriteMode struct {
+	flags       int
+	startOffset int64
+	remaining   int64
+	skipCopy    bool
+	fullRestart bool
 }
 
 type fetchState struct {
@@ -112,8 +130,7 @@ func runWithRetry(
 	}
 	part := dst + ".part"
 	state := &fetchState{}
-	stalledResumes := 0
-	consecutiveNoProgress := 0
+	counters := &retryCounters{}
 
 	var lastErr error
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
@@ -123,6 +140,9 @@ func runWithRetry(
 		prevOffset, err := inspectPartOffset(part, f.Size)
 		if err != nil {
 			return 0, err
+		}
+		if attempt == 1 && prevOffset > 0 {
+			counters.highWaterOffset = prevOffset
 		}
 
 		res, err := attemptFn(ctx, part, prevOffset, state)
@@ -135,12 +155,12 @@ func runWithRetry(
 			return 0, err
 		}
 
-		handleAttemptFailure(res, part, f.Size, prevOffset, state, prog, &stalledResumes, &consecutiveNoProgress)
+		handleAttemptFailure(res, part, f.Size, prevOffset, state, prog, counters)
 		if attempt == maxAttempts {
 			break
 		}
 
-		delay := retryBackoff(max(consecutiveNoProgress, 1), retryBase)
+		delay := retryBackoff(max(counters.consecutiveNoProgress, 1), retryBase)
 		if res.retryAfter > delay {
 			delay = min(res.retryAfter, maxRetryDelay)
 		}
@@ -159,28 +179,171 @@ func handleAttemptFailure(
 	expectedSize, prevOffset int64,
 	state *fetchState,
 	prog *progressTracker,
-	stalledResumes, consecutiveNoProgress *int,
+	counters *retryCounters,
 ) {
 	if res.disp == dispositionRestart {
 		state.resetPart(prog, part)
-		*stalledResumes = 0
-		*consecutiveNoProgress++
+		counters.stalledResumes = 0
+		counters.fullRestarts = 0
+		counters.highWaterOffset = 0
+		counters.consecutiveNoProgress++
 		return
 	}
+
 	newOffset, _ := inspectPartOffset(part, expectedSize)
-	if newOffset > prevOffset {
-		*stalledResumes = 0
-		*consecutiveNoProgress = 0
+	if res.fullRestart {
+		// Server responded with 200 OK (without matching Content-Range) to a Range
+		// request and truncated .part without completing the file. Do not let
+		// newOffset > prevOffset reset stall tracking and cause Range ping-pong.
+		counters.consecutiveNoProgress++
+		counters.fullRestarts++
+		if counters.fullRestarts >= maxFullRestartRetries || newOffset <= counters.highWaterOffset {
+			state.resetPart(prog, part)
+			counters.stalledResumes = 0
+			counters.fullRestarts = 0
+			counters.highWaterOffset = 0
+		}
 		return
 	}
-	*consecutiveNoProgress++
+
+	if newOffset > prevOffset && newOffset > counters.highWaterOffset {
+		counters.highWaterOffset = newOffset
+		counters.stalledResumes = 0
+		counters.fullRestarts = 0
+		counters.consecutiveNoProgress = 0
+		return
+	}
+
+	counters.consecutiveNoProgress++
 	if res.bodyAttempted && newOffset > 0 {
-		*stalledResumes++
-		if *stalledResumes >= maxStalledResumeRetries {
+		counters.stalledResumes++
+		if counters.stalledResumes >= maxStalledResumeRetries {
 			state.resetPart(prog, part)
-			*stalledResumes = 0
+			counters.stalledResumes = 0
+			counters.fullRestarts = 0
+			counters.highWaterOffset = 0
 		}
 	}
+}
+
+func resolveResponseWriteMode(resp *http.Response, rawURL string, offset, expectedSize int64) (responseWriteMode, attemptResult, error) {
+	baseFlags := os.O_CREATE | os.O_WRONLY
+	switch resp.StatusCode {
+	case http.StatusPartialContent:
+		return resolvePartialContentMode(resp, baseFlags, offset, expectedSize)
+	case http.StatusOK:
+		return resolveOKMode(resp, baseFlags, offset, expectedSize)
+	case http.StatusRequestedRangeNotSatisfiable:
+		return responseWriteMode{
+			startOffset: offset,
+			skipCopy:    true,
+		}, attemptResult{}, nil
+	default:
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		err := fmt.Errorf("GET %s returned %d", rawURL, resp.StatusCode)
+		if trimmed := strings.TrimSpace(string(msg)); trimmed != "" {
+			err = fmt.Errorf("GET %s returned %d: %s", rawURL, resp.StatusCode, trimmed)
+		}
+		if isRetryableHTTPStatus(resp.StatusCode) {
+			return responseWriteMode{}, attemptResult{
+				disp:       dispositionResume,
+				retryAfter: parseRetryAfter(resp.Header.Get("Retry-After")),
+			}, err
+		}
+		return responseWriteMode{}, attemptResult{disp: dispositionFail}, err
+	}
+}
+
+func resolvePartialContentMode(resp *http.Response, baseFlags int, offset, expectedSize int64) (responseWriteMode, attemptResult, error) {
+	if offset == 0 {
+		return responseWriteMode{
+			flags:       baseFlags | os.O_TRUNC,
+			startOffset: 0,
+			remaining:   expectedSize,
+		}, attemptResult{}, nil
+	}
+	if cr := strings.TrimSpace(resp.Header.Get("Content-Range")); cr != "" {
+		start, _, total, hasTotal, ok := parseContentRange(cr)
+		if !ok || start != offset || (hasTotal && expectedSize > 0 && total != expectedSize) {
+			return responseWriteMode{}, attemptResult{disp: dispositionRestart, bodyAttempted: true},
+				fmt.Errorf("%w: unexpected Content-Range %q on HTTP 206 for offset %d", errCorrupt, cr, offset)
+		}
+	}
+	remaining := expectedSize
+	if expectedSize > 0 {
+		remaining = expectedSize - offset
+	}
+	return responseWriteMode{
+		flags:       baseFlags | os.O_APPEND,
+		startOffset: offset,
+		remaining:   remaining,
+	}, attemptResult{}, nil
+}
+
+func resolveOKMode(resp *http.Response, baseFlags int, offset, expectedSize int64) (responseWriteMode, attemptResult, error) {
+	if cr := strings.TrimSpace(resp.Header.Get("Content-Range")); cr != "" {
+		start, _, total, hasTotal, ok := parseContentRange(cr)
+		if !ok || start != offset || (hasTotal && expectedSize > 0 && total != expectedSize) {
+			return responseWriteMode{}, attemptResult{disp: dispositionRestart, bodyAttempted: true},
+				fmt.Errorf("%w: unexpected Content-Range %q on HTTP 200 for offset %d", errCorrupt, cr, offset)
+		}
+		if offset > 0 {
+			// Some hubs (e.g. ModelScope non-LFS /repo) return a partial byte slice
+			// with HTTP 200 + Content-Range instead of HTTP 206; append cleanly.
+			remaining := expectedSize
+			if expectedSize > 0 {
+				remaining = expectedSize - offset
+			}
+			return responseWriteMode{
+				flags:       baseFlags | os.O_APPEND,
+				startOffset: offset,
+				remaining:   remaining,
+			}, attemptResult{}, nil
+		}
+	}
+	return responseWriteMode{
+		flags:       baseFlags | os.O_TRUNC,
+		startOffset: 0,
+		remaining:   expectedSize,
+		fullRestart: offset > 0,
+	}, attemptResult{}, nil
+}
+
+// parseContentRange parses an HTTP Content-Range header of the form
+// "bytes <start>-<end>/<total>" or "bytes <start>-<end>/*".
+func parseContentRange(raw string) (start, end, total int64, hasTotal, ok bool) {
+	raw = strings.TrimSpace(raw)
+	const unit = "bytes "
+	if len(raw) < len(unit) || !strings.EqualFold(raw[:len(unit)], unit) {
+		return 0, 0, 0, false, false
+	}
+	spec := strings.TrimSpace(raw[len(unit):])
+	rangePart, totalPart, found := strings.Cut(spec, "/")
+	if !found {
+		return 0, 0, 0, false, false
+	}
+	startStr, endStr, found := strings.Cut(strings.TrimSpace(rangePart), "-")
+	if !found {
+		return 0, 0, 0, false, false
+	}
+	var err error
+	start, err = strconv.ParseInt(strings.TrimSpace(startStr), 10, 64)
+	if err != nil || start < 0 {
+		return 0, 0, 0, false, false
+	}
+	end, err = strconv.ParseInt(strings.TrimSpace(endStr), 10, 64)
+	if err != nil || end < start {
+		return 0, 0, 0, false, false
+	}
+	totalPart = strings.TrimSpace(totalPart)
+	if totalPart == "*" {
+		return start, end, 0, false, true
+	}
+	total, err = strconv.ParseInt(totalPart, 10, 64)
+	if err != nil || total <= end {
+		return 0, 0, 0, false, false
+	}
+	return start, end, total, true, true
 }
 
 func inspectPartOffset(part string, expectedSize int64) (int64, error) {

@@ -229,53 +229,27 @@ func fetchS3ObjectOnce(
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	flags := os.O_CREATE | os.O_WRONLY
-	remaining := f.Size
-	var startOffset int64
-	switch resp.StatusCode {
-	case http.StatusPartialContent:
-		if offset == 0 {
-			flags |= os.O_TRUNC
-		} else {
-			flags |= os.O_APPEND
-			startOffset = offset
-		}
-		if f.Size > 0 {
-			remaining = f.Size - startOffset
-		}
-	case http.StatusOK:
-		flags |= os.O_TRUNC
-		startOffset = 0
-	case http.StatusRequestedRangeNotSatisfiable:
-		startOffset = offset
-	default:
-		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		err := fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
-		if isRetryableHTTPStatus(resp.StatusCode) {
-			return attemptResult{
-				disp:       dispositionResume,
-				retryAfter: parseRetryAfter(resp.Header.Get("Retry-After")),
-			}, err
-		}
-		return attemptResult{disp: dispositionFail}, err
+	mode, errRes, err := resolveResponseWriteMode(resp, f.URL, offset, f.Size)
+	if err != nil {
+		return errRes, err
 	}
 
-	state.syncOffset(prog, startOffset)
+	state.syncOffset(prog, mode.startOffset)
 
-	if resp.StatusCode != http.StatusRequestedRangeNotSatisfiable {
-		if err := copyResponseToPart(ctx, resp.Body, part, flags, remaining, state, prog); err != nil {
+	if !mode.skipCopy {
+		if err := copyResponseToPart(ctx, resp.Body, part, mode.flags, mode.remaining, state, prog); err != nil {
 			if ctx.Err() != nil || isLocalFSError(err) {
-				return attemptResult{disp: dispositionFail, bodyAttempted: true}, err
+				return attemptResult{disp: dispositionFail, bodyAttempted: true, fullRestart: mode.fullRestart}, err
 			}
-			return attemptResult{disp: dispositionResume, bodyAttempted: true}, err
+			return attemptResult{disp: dispositionResume, bodyAttempted: true, fullRestart: mode.fullRestart}, err
 		}
 	}
 
 	if err := verify(part, f); err != nil {
-		if resp.StatusCode != http.StatusRequestedRangeNotSatisfiable && errors.Is(err, errTruncated) {
-			return attemptResult{disp: dispositionResume, bodyAttempted: true}, err
+		if !mode.skipCopy && errors.Is(err, errTruncated) {
+			return attemptResult{disp: dispositionResume, bodyAttempted: true, fullRestart: mode.fullRestart}, err
 		}
-		return attemptResult{disp: dispositionRestart, bodyAttempted: true}, err
+		return attemptResult{disp: dispositionRestart, bodyAttempted: true, fullRestart: mode.fullRestart}, err
 	}
 	if err := os.Rename(part, dst); err != nil {
 		return attemptResult{disp: dispositionFail}, err

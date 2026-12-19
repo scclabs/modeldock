@@ -492,3 +492,250 @@ func TestRetryBackoffProgressionAndS3Retry(t *testing.T) {
 		t.Fatalf("unexpected S3 result: %+v", res)
 	}
 }
+
+func makePatternPayload(n int) string {
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = byte('a' + (i*31+7)%26)
+	}
+	return string(b)
+}
+
+func TestFetchModelScope200OKWithContentRangeResumesCleanly(t *testing.T) {
+	// Exact live reproduction of PLAT-012: f.Size=11670, attempt 1 drops at 3311,
+	// attempt 2 sends Range: bytes=3311- and receives HTTP 200 OK with Content-Range.
+	payload := makePatternPayload(11670)
+
+	for _, tc := range []struct {
+		name         string
+		contentRange string
+	}{
+		{name: "exact total", contentRange: "bytes 3311-11669/11670"},
+		{name: "wildcard total", contentRange: "bytes 3311-11669/*"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var attempt atomic.Int32
+			var mu sync.Mutex
+			var seenRanges []string
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				n := attempt.Add(1)
+				mu.Lock()
+				seenRanges = append(seenRanges, r.Header.Get("Range"))
+				mu.Unlock()
+
+				if n == 1 {
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte(payload[:3311]))
+					return
+				}
+				w.Header().Set("Accept-Ranges", "bytes")
+				w.Header().Set("Content-Range", tc.contentRange)
+				w.Header().Set("Content-Length", strconv.Itoa(len(payload)-3311))
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(payload[3311:]))
+			}))
+			defer srv.Close()
+
+			dst := filepath.Join(t.TempDir(), "chat_template.jinja")
+			var buf bytes.Buffer
+			prog := newProgressTracker(&buf, time.Hour, "files", 1, int64(len(payload)))
+			f := File{
+				Path:   "tokenizer-compat/chat_template.jinja",
+				Size:   int64(len(payload)),
+				SHA256: sha(payload),
+				URL:    srv.URL,
+			}
+
+			gotSize, err := fetch(context.Background(), srv.Client(), f, dst, "", 4, time.Millisecond, prog)
+			if err != nil {
+				t.Fatalf("fetch failed: %v\nlogs:\n%s", err, buf.String())
+			}
+			if gotSize != int64(len(payload)) {
+				t.Fatalf("gotSize = %d, want %d", gotSize, len(payload))
+			}
+			got, err := os.ReadFile(dst)
+			if err != nil || string(got) != payload {
+				t.Fatalf("final content mismatch: err=%v len=%d", err, len(got))
+			}
+			wantRanges := []string{"", "bytes=3311-"}
+			if len(seenRanges) != len(wantRanges) || seenRanges[0] != wantRanges[0] || seenRanges[1] != wantRanges[1] {
+				t.Fatalf("seenRanges = %v, want %v", seenRanges, wantRanges)
+			}
+			if gotDone := prog.doneBytes.Load(); gotDone != int64(len(payload)) {
+				t.Fatalf("doneBytes = %d, want %d", gotDone, len(payload))
+			}
+			if gotXfer := prog.transferredBytes.Load(); gotXfer != int64(len(payload)) {
+				t.Fatalf("transferredBytes = %d, want %d", gotXfer, len(payload))
+			}
+		})
+	}
+}
+
+func TestFetch200OKMismatchedOrMalformedContentRangeRestartsFromZero(t *testing.T) {
+	payload := makePatternPayload(11670)
+
+	for _, tc := range []struct {
+		name         string
+		contentRange string
+	}{
+		{name: "mismatched start", contentRange: "bytes 100-11669/11670"},
+		{name: "mismatched total", contentRange: "bytes 3311-11669/99999"},
+		{name: "malformed header", contentRange: "bytes */11670"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var attempt atomic.Int32
+			var mu sync.Mutex
+			var seenRanges []string
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				n := attempt.Add(1)
+				mu.Lock()
+				seenRanges = append(seenRanges, r.Header.Get("Range"))
+				mu.Unlock()
+
+				if n == 1 {
+					w.Header().Set("Content-Range", tc.contentRange)
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte(payload[3311:]))
+					return
+				}
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(payload))
+			}))
+			defer srv.Close()
+
+			dst := filepath.Join(t.TempDir(), "chat_template.jinja")
+			if err := os.WriteFile(dst+".part", []byte(payload[:3311]), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			var buf bytes.Buffer
+			prog := newProgressTracker(&buf, time.Hour, "files", 1, int64(len(payload)))
+			f := File{
+				Path:   "tokenizer-compat/chat_template.jinja",
+				Size:   int64(len(payload)),
+				SHA256: sha(payload),
+				URL:    srv.URL,
+			}
+
+			gotSize, err := fetch(context.Background(), srv.Client(), f, dst, "", 4, time.Millisecond, prog)
+			if err != nil {
+				t.Fatalf("fetch failed: %v\nlogs:\n%s", err, buf.String())
+			}
+			if gotSize != int64(len(payload)) {
+				t.Fatalf("gotSize = %d, want %d", gotSize, len(payload))
+			}
+			wantRanges := []string{"bytes=3311-", ""}
+			if len(seenRanges) != len(wantRanges) || seenRanges[0] != wantRanges[0] || seenRanges[1] != wantRanges[1] {
+				t.Fatalf("seenRanges = %v, want %v (must restart without Range)", seenRanges, wantRanges)
+			}
+			got, err := os.ReadFile(dst)
+			if err != nil || string(got) != payload {
+				t.Fatalf("final content mismatch: err=%v len=%d", err, len(got))
+			}
+			if gotDone := prog.doneBytes.Load(); gotDone != int64(len(payload)) {
+				t.Fatalf("doneBytes = %d, want %d", gotDone, len(payload))
+			}
+		})
+	}
+}
+
+func TestFetch200OKWithoutContentRangeStopsOscillationAndRecovers(t *testing.T) {
+	// Simulates a server that returns 200 OK *without* Content-Range and only the
+	// remaining suffix whenever Range is sent (the 3311 <-> 8359 ping-pong pattern),
+	// while returning the complete file when no Range header is present.
+	payload := makePatternPayload(11670)
+	var attempt atomic.Int32
+	var mu sync.Mutex
+	var seenRanges []string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := attempt.Add(1)
+		rg := r.Header.Get("Range")
+		mu.Lock()
+		seenRanges = append(seenRanges, rg)
+		mu.Unlock()
+
+		if n == 1 {
+			// Initial attempt drops after 3311 bytes.
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(payload[:3311]))
+			return
+		}
+		if rg != "" {
+			var off int
+			_, _ = fmt.Sscanf(rg, "bytes=%d-", &off)
+			// Broken 200 OK without Content-Range sending only suffix.
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(payload[off:]))
+			return
+		}
+		// Clean request without Range returns full payload.
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(payload))
+	}))
+	defer srv.Close()
+
+	dst := filepath.Join(t.TempDir(), "chat_template.jinja")
+	var buf bytes.Buffer
+	prog := newProgressTracker(&buf, time.Hour, "files", 1, int64(len(payload)))
+	f := File{
+		Path:   "tokenizer-compat/chat_template.jinja",
+		Size:   int64(len(payload)),
+		SHA256: sha(payload),
+		URL:    srv.URL,
+	}
+
+	gotSize, err := fetch(context.Background(), srv.Client(), f, dst, "", 6, time.Millisecond, prog)
+	if err != nil {
+		t.Fatalf("fetch failed instead of breaking oscillation: %v\nranges=%v\nlogs:\n%s", err, seenRanges, buf.String())
+	}
+	if gotSize != int64(len(payload)) {
+		t.Fatalf("gotSize = %d, want %d", gotSize, len(payload))
+	}
+	// Expect: "" (3311) -> "bytes=3311-" (8359) -> "bytes=8359-" (3311, resets .part) -> "" (full 11670).
+	wantRanges := []string{"", "bytes=3311-", "bytes=8359-", ""}
+	if len(seenRanges) != len(wantRanges) {
+		t.Fatalf("seenRanges = %v, want %v", seenRanges, wantRanges)
+	}
+	for i := range wantRanges {
+		if seenRanges[i] != wantRanges[i] {
+			t.Errorf("attempt %d Range = %q, want %q", i+1, seenRanges[i], wantRanges[i])
+		}
+	}
+	got, err := os.ReadFile(dst)
+	if err != nil || string(got) != payload {
+		t.Fatalf("final content mismatch: err=%v len=%d", err, len(got))
+	}
+	if gotDone := prog.doneBytes.Load(); gotDone != int64(len(payload)) {
+		t.Fatalf("doneBytes = %d, want %d", gotDone, len(payload))
+	}
+}
+
+func TestParseContentRange(t *testing.T) {
+	tests := []struct {
+		raw          string
+		wantStart    int64
+		wantEnd      int64
+		wantTotal    int64
+		wantHasTotal bool
+		wantOK       bool
+	}{
+		{raw: "bytes 3311-11669/11670", wantStart: 3311, wantEnd: 11669, wantTotal: 11670, wantHasTotal: true, wantOK: true},
+		{raw: "bytes 3311-11669/*", wantStart: 3311, wantEnd: 11669, wantHasTotal: false, wantOK: true},
+		{raw: "Bytes 0-0/1", wantStart: 0, wantEnd: 0, wantTotal: 1, wantHasTotal: true, wantOK: true},
+		{raw: "bytes */11670", wantOK: false},
+		{raw: "bytes 10-5/100", wantOK: false},
+		{raw: "bytes 0-100/100", wantOK: false},
+		{raw: "bytes -1-10/100", wantOK: false},
+		{raw: "items 0-5/10", wantOK: false},
+		{raw: "", wantOK: false},
+	}
+	for _, tc := range tests {
+		s, e, tot, ht, ok := parseContentRange(tc.raw)
+		if ok != tc.wantOK || s != tc.wantStart || e != tc.wantEnd || tot != tc.wantTotal || ht != tc.wantHasTotal {
+			t.Errorf("parseContentRange(%q) = (%d,%d,%d,%v,%v), want (%d,%d,%d,%v,%v)",
+				tc.raw, s, e, tot, ht, ok, tc.wantStart, tc.wantEnd, tc.wantTotal, tc.wantHasTotal, tc.wantOK)
+		}
+	}
+}

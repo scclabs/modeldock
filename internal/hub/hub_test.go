@@ -29,6 +29,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func sha(s string) string {
@@ -134,11 +135,16 @@ func TestDownloadRejectsCorruptShard(t *testing.T) {
 	defer srv.Close()
 
 	out := t.TempDir()
-	if _, err := Download(context.Background(), Options{RepoID: "org/repo", Endpoint: srv.URL, OutDir: out}); err == nil {
+	if _, err := Download(context.Background(), Options{
+		RepoID: "org/repo", Endpoint: srv.URL, OutDir: out, MaxRetries: 2, RetryBaseDelay: time.Millisecond,
+	}); err == nil {
 		t.Fatal("expected a checksum error")
 	}
 	if _, err := os.Stat(filepath.Join(out, "model.safetensors")); !os.IsNotExist(err) {
 		t.Fatal("corrupt file must not be kept")
+	}
+	if _, err := os.Stat(filepath.Join(out, "model.safetensors.part")); !os.IsNotExist(err) {
+		t.Fatal("corrupt .part file must be removed")
 	}
 }
 
@@ -233,7 +239,9 @@ func TestDownloadSecurityValidations(t *testing.T) {
 	// Oversized response past advertised f.Size must fail.
 	srvOver := fakeHF(t, map[string]string{"config.json": "1234"}, map[string]string{"config.json": strings.Repeat("A", 1024)}, &gets)
 	defer srvOver.Close()
-	if _, err := Download(context.Background(), Options{RepoID: "org/repo", Endpoint: srvOver.URL, OutDir: t.TempDir()}); err == nil {
+	if _, err := Download(context.Background(), Options{
+		RepoID: "org/repo", Endpoint: srvOver.URL, OutDir: t.TempDir(), MaxRetries: 2, RetryBaseDelay: time.Millisecond,
+	}); err == nil {
 		t.Fatal("oversized server response must fail size check")
 	}
 }

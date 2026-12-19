@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -91,6 +92,12 @@ type Options struct {
 	// ProgressInterval controls how often periodic progress summaries are emitted
 	// during long downloads. Defaults to 15s when zero or negative.
 	ProgressInterval time.Duration
+	// MaxRetries sets the maximum number of attempts per file on transient errors.
+	// Defaults to 8 when zero or negative.
+	MaxRetries int
+	// RetryBaseDelay sets the initial backoff delay before the first retry.
+	// Defaults to 2s when zero or negative and backs off exponentially up to 30s.
+	RetryBaseDelay time.Duration
 }
 
 // File is one entry of a hub repository.
@@ -120,7 +127,11 @@ var hashBufPool = sync.Pool{
 
 func defaultHTTPClient() *http.Client {
 	tr := &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{
+			Timeout:   30 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
 		MaxIdleConns:          64,
 		MaxIdleConnsPerHost:   16,
 		IdleConnTimeout:       90 * time.Second,
@@ -135,7 +146,7 @@ func defaultHTTPClient() *http.Client {
 			}
 			orig := via[0].URL
 			if orig.Scheme == schemeHTTPS && req.URL.Scheme != schemeHTTPS {
-				return fmt.Errorf("refusing redirect downgrade from https to %s", req.URL.Scheme)
+				return fmt.Errorf("%w from https to %s", errRedirectDowngrade, req.URL.Scheme)
 			}
 			// Never leak hub bearer tokens or AWS signature headers to third-party hosts.
 			if !strings.EqualFold(req.URL.Host, orig.Host) {
@@ -251,7 +262,7 @@ func Download(ctx context.Context, opts Options) (*Result, error) {
 				prog.FileSkipped(f.Path, f.Size)
 				return nil
 			}
-			n, err := fetch(gctx, hc, f, dst, opts.Token, prog)
+			n, err := fetch(gctx, hc, f, dst, opts.Token, opts.MaxRetries, opts.RetryBaseDelay, prog)
 			if err != nil {
 				return fmt.Errorf("download %s: %w", f.Path, err)
 			}
@@ -460,28 +471,35 @@ func getJSON(ctx context.Context, hc *http.Client, rawURL, token string) ([]byte
 	return body, nil
 }
 
-// fetch downloads f into dst through dst.part, resuming a partial file with
-// a Range request, and verifies size and sha256 before the final rename.
-func fetch(ctx context.Context, hc *http.Client, f File, dst, token string, prog *progressTracker) (int64, error) {
-	fileStart := time.Now()
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return 0, err
-	}
-	part := dst + ".part"
-	var offset int64
-	if st, err := os.Lstat(part); err == nil {
-		if st.Mode()&os.ModeSymlink != 0 {
-			return 0, fmt.Errorf("refusing symlink partial file %s", part)
-		}
-		offset = st.Size()
-		if f.Size > 0 && offset > f.Size {
-			offset = 0
-		}
-	}
+// fetch downloads f into dst through dst.part, retrying transient failures
+// and resuming partial files with Range requests before verifying size/sha256.
+func fetch(
+	ctx context.Context,
+	hc *http.Client,
+	f File,
+	dst, token string,
+	maxAttempts int,
+	retryBase time.Duration,
+	prog *progressTracker,
+) (int64, error) {
+	return runWithRetry(ctx, f, dst, maxAttempts, retryBase, prog,
+		func(ctx context.Context, part string, prevOffset int64, state *fetchState) (attemptResult, error) {
+			return fetchOnce(ctx, hc, f, dst, part, token, prevOffset, state, prog)
+		})
+}
 
+func fetchOnce(
+	ctx context.Context,
+	hc *http.Client,
+	f File,
+	dst, part, token string,
+	offset int64,
+	state *fetchState,
+	prog *progressTracker,
+) (attemptResult, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.URL, nil)
 	if err != nil {
-		return 0, err
+		return attemptResult{disp: dispositionFail}, err
 	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
@@ -491,66 +509,104 @@ func fetch(ctx context.Context, hc *http.Client, f File, dst, token string, prog
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return 0, err
+		if ctx.Err() != nil || errors.Is(err, errRedirectDowngrade) {
+			return attemptResult{disp: dispositionFail}, err
+		}
+		return attemptResult{disp: dispositionResume}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	flags := os.O_CREATE | os.O_WRONLY
 	remaining := f.Size
-	var resumed int64
+	var startOffset int64
 	switch resp.StatusCode {
 	case http.StatusPartialContent:
-		flags |= os.O_APPEND
-		resumed = offset
-		prog.AddResumed(resumed)
+		if offset == 0 {
+			flags |= os.O_TRUNC
+		} else {
+			flags |= os.O_APPEND
+			startOffset = offset
+		}
 		if f.Size > 0 {
-			remaining = f.Size - offset
+			remaining = f.Size - startOffset
 		}
 	case http.StatusOK:
 		// The server ignored the Range header; start over.
 		flags |= os.O_TRUNC
+		startOffset = 0
 	case http.StatusRequestedRangeNotSatisfiable:
-		// The part file is already complete.
-		resumed = offset
-		prog.AddResumed(resumed)
+		// The part file may already be complete (or stale/corrupt; verified below).
+		startOffset = offset
 	default:
-		return 0, fmt.Errorf("GET %s returned %d", f.URL, resp.StatusCode)
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		err := fmt.Errorf("GET %s returned %d", f.URL, resp.StatusCode)
+		if isRetryableHTTPStatus(resp.StatusCode) {
+			return attemptResult{
+				disp:       dispositionResume,
+				retryAfter: parseRetryAfter(resp.Header.Get("Retry-After")),
+			}, err
+		}
+		return attemptResult{disp: dispositionFail}, err
 	}
-	var transferred int64
+
+	state.syncOffset(prog, startOffset)
+
 	if resp.StatusCode != http.StatusRequestedRangeNotSatisfiable {
-		out, err := os.OpenFile(part, flags, 0o644)
-		if err != nil {
-			return 0, err
-		}
-		reader := io.Reader(resp.Body)
-		if remaining > 0 {
-			reader = io.LimitReader(resp.Body, remaining+1)
-		}
-		reader = prog.wrapReader(reader, &transferred)
-		bufPtr := hashBufPool.Get().(*[]byte)
-		_, err = io.CopyBuffer(out, reader, *bufPtr)
-		hashBufPool.Put(bufPtr)
-		if err != nil {
-			_ = out.Close()
-			return 0, err
-		}
-		if err := out.Close(); err != nil {
-			return 0, err
+		if err := copyResponseToPart(ctx, resp.Body, part, flags, remaining, state, prog); err != nil {
+			if ctx.Err() != nil || isLocalFSError(err) {
+				return attemptResult{disp: dispositionFail, bodyAttempted: true}, err
+			}
+			return attemptResult{disp: dispositionResume, bodyAttempted: true}, err
 		}
 	}
+
 	if err := verify(part, f); err != nil {
-		_ = os.Remove(part)
-		return 0, err
+		if resp.StatusCode != http.StatusRequestedRangeNotSatisfiable && errors.Is(err, errTruncated) {
+			return attemptResult{disp: dispositionResume, bodyAttempted: true}, err
+		}
+		return attemptResult{disp: dispositionRestart, bodyAttempted: true}, err
 	}
 	if err := os.Rename(part, dst); err != nil {
-		return 0, err
+		return attemptResult{disp: dispositionFail}, err
 	}
 	st, err := os.Stat(dst)
 	if err != nil {
-		return 0, err
+		return attemptResult{disp: dispositionFail}, err
 	}
-	prog.FileCompleted(f.Path, st.Size(), resumed, transferred, time.Since(fileStart))
-	return st.Size(), nil
+	return attemptResult{size: st.Size()}, nil
+}
+
+func copyResponseToPart(
+	ctx context.Context,
+	body io.Reader,
+	part string,
+	flags int,
+	remaining int64,
+	state *fetchState,
+	prog *progressTracker,
+) error {
+	out, err := os.OpenFile(part, flags, 0o644)
+	if err != nil {
+		return err
+	}
+	reader := body
+	if remaining > 0 {
+		reader = io.LimitReader(body, remaining+1)
+	}
+	var attemptTransferred int64
+	reader = prog.wrapReader(reader, &attemptTransferred)
+	bufPtr := hashBufPool.Get().(*[]byte)
+	_, copyErr := io.CopyBuffer(out, reader, *bufPtr)
+	hashBufPool.Put(bufPtr)
+	state.recordAttemptBytes(attemptTransferred)
+	closeErr := out.Close()
+	if copyErr != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return copyErr
+	}
+	return closeErr
 }
 
 func alreadyDownloaded(dst string, f File) (bool, error) {
@@ -572,8 +628,11 @@ func verify(p string, f File) error {
 	if err != nil {
 		return err
 	}
-	if f.Size > 0 && st.Size() != f.Size {
-		return fmt.Errorf("size mismatch for %s: got %d, want %d", f.Path, st.Size(), f.Size)
+	if f.Size > 0 && st.Size() < f.Size {
+		return fmt.Errorf("%w: size mismatch for %s: got %d, want %d", errTruncated, f.Path, st.Size(), f.Size)
+	}
+	if f.Size > 0 && st.Size() > f.Size {
+		return fmt.Errorf("%w: size mismatch for %s: got %d, want %d", errCorrupt, f.Path, st.Size(), f.Size)
 	}
 	if !isSHA256(f.SHA256) {
 		return nil
@@ -583,7 +642,7 @@ func verify(p string, f File) error {
 		return err
 	}
 	if !strings.EqualFold(sum, f.SHA256) {
-		return fmt.Errorf("sha256 mismatch for %s", f.Path)
+		return fmt.Errorf("%w: sha256 mismatch for %s", errCorrupt, f.Path)
 	}
 	return nil
 }

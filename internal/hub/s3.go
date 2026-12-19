@@ -194,21 +194,25 @@ func listS3(ctx context.Context, hc *http.Client, base, bucket, prefix, region s
 }
 
 func fetchS3Object(ctx context.Context, hc *http.Client, f File, dst, region string, opts Options, prog *progressTracker) (int64, error) {
-	fileStart := time.Now()
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return 0, err
-	}
-	part := dst + ".part"
-	var offset int64
-	if info, err := os.Stat(part); err == nil && info.Mode().IsRegular() && info.Size() < f.Size {
-		offset = info.Size()
-	} else if err == nil {
-		_ = os.Remove(part)
-	}
+	return runWithRetry(ctx, f, dst, opts.MaxRetries, opts.RetryBaseDelay, prog,
+		func(ctx context.Context, part string, prevOffset int64, state *fetchState) (attemptResult, error) {
+			return fetchS3ObjectOnce(ctx, hc, f, dst, part, region, opts, prevOffset, state, prog)
+		})
+}
 
+func fetchS3ObjectOnce(
+	ctx context.Context,
+	hc *http.Client,
+	f File,
+	dst, part, region string,
+	opts Options,
+	offset int64,
+	state *fetchState,
+	prog *progressTracker,
+) (attemptResult, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.URL, nil)
 	if err != nil {
-		return 0, err
+		return attemptResult{disp: dispositionFail}, err
 	}
 	if offset > 0 {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
@@ -218,54 +222,69 @@ func fetchS3Object(ctx context.Context, hc *http.Client, f File, dst, region str
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return 0, err
+		if ctx.Err() != nil || errors.Is(err, errRedirectDowngrade) {
+			return attemptResult{disp: dispositionFail}, err
+		}
+		return attemptResult{disp: dispositionResume}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	flags := os.O_CREATE | os.O_WRONLY
-	var resumed int64
+	remaining := f.Size
+	var startOffset int64
 	switch resp.StatusCode {
 	case http.StatusPartialContent:
 		if offset == 0 {
 			flags |= os.O_TRUNC
 		} else {
 			flags |= os.O_APPEND
-			resumed = offset
-			prog.AddResumed(resumed)
+			startOffset = offset
+		}
+		if f.Size > 0 {
+			remaining = f.Size - startOffset
 		}
 	case http.StatusOK:
-		offset = 0
 		flags |= os.O_TRUNC
+		startOffset = 0
+	case http.StatusRequestedRangeNotSatisfiable:
+		startOffset = offset
 	default:
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return 0, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+		err := fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+		if isRetryableHTTPStatus(resp.StatusCode) {
+			return attemptResult{
+				disp:       dispositionResume,
+				retryAfter: parseRetryAfter(resp.Header.Get("Retry-After")),
+			}, err
+		}
+		return attemptResult{disp: dispositionFail}, err
 	}
 
-	out, err := os.OpenFile(part, flags, 0o644)
-	if err != nil {
-		return 0, err
+	state.syncOffset(prog, startOffset)
+
+	if resp.StatusCode != http.StatusRequestedRangeNotSatisfiable {
+		if err := copyResponseToPart(ctx, resp.Body, part, flags, remaining, state, prog); err != nil {
+			if ctx.Err() != nil || isLocalFSError(err) {
+				return attemptResult{disp: dispositionFail, bodyAttempted: true}, err
+			}
+			return attemptResult{disp: dispositionResume, bodyAttempted: true}, err
+		}
 	}
-	var transferred int64
-	reader := prog.wrapReader(resp.Body, &transferred)
-	bufPtr := hashBufPool.Get().(*[]byte)
-	written, cerr := io.CopyBuffer(out, reader, *bufPtr)
-	hashBufPool.Put(bufPtr)
-	if err := out.Close(); err != nil && cerr == nil {
-		cerr = err
-	}
-	if cerr != nil {
-		return 0, cerr
-	}
-	total := offset + written
-	if f.Size > 0 && total != f.Size {
-		_ = os.Remove(part)
-		return 0, fmt.Errorf("size mismatch: got %d, want %d", total, f.Size)
+
+	if err := verify(part, f); err != nil {
+		if resp.StatusCode != http.StatusRequestedRangeNotSatisfiable && errors.Is(err, errTruncated) {
+			return attemptResult{disp: dispositionResume, bodyAttempted: true}, err
+		}
+		return attemptResult{disp: dispositionRestart, bodyAttempted: true}, err
 	}
 	if err := os.Rename(part, dst); err != nil {
-		return 0, err
+		return attemptResult{disp: dispositionFail}, err
 	}
-	prog.FileCompleted(f.Path, total, resumed, transferred, time.Since(fileStart))
-	return total, nil
+	st, err := os.Stat(dst)
+	if err != nil {
+		return attemptResult{disp: dispositionFail}, err
+	}
+	return attemptResult{size: st.Size()}, nil
 }
 
 // signS3V4 signs an empty-payload GET request with AWS Signature Version 4.

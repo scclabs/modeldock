@@ -32,6 +32,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"golang.org/x/sync/errgroup"
 )
@@ -90,13 +91,22 @@ func downloadOCI(ctx context.Context, hc *http.Client, opts Options) (*Result, e
 		return nil, err
 	}
 
+	rev := digest
+	if rev == "" {
+		rev = ref
+	}
+	prog := newProgressTracker(opts.ProgressWriter, opts.ProgressInterval, "layers", len(manifest.Layers), sumLayerSizes(manifest.Layers))
+	prog.Start(opts.RepoID, rev, opts.Concurrency)
+
 	var totalBytes, fileCount atomic.Int64
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(opts.Concurrency)
+	prog.StartTicker(gctx)
+	defer prog.Stop()
 	for _, layer := range manifest.Layers {
 		g.Go(func() error {
 			blobURL := fmt.Sprintf("%s/v2/%s/blobs/%s", baseURL, repo, layer.Digest)
-			n, files, err := fetchOCILayer(gctx, hc, blobURL, authHeader, layer, realOut, opts)
+			n, files, err := fetchOCILayer(gctx, hc, blobURL, authHeader, layer, realOut, opts, prog)
 			if err != nil {
 				return fmt.Errorf("layer %s: %w", layer.Digest, err)
 			}
@@ -107,10 +117,6 @@ func downloadOCI(ctx context.Context, hc *http.Client, opts Options) (*Result, e
 	}
 	if err := g.Wait(); err != nil {
 		return nil, err
-	}
-	rev := digest
-	if rev == "" {
-		rev = ref
 	}
 	return &Result{
 		Revision:   rev,
@@ -275,7 +281,8 @@ func parseAuthParams(s string) map[string]string {
 	return out
 }
 
-func fetchOCILayer(ctx context.Context, hc *http.Client, blobURL, authHeader string, layer ociLayer, realOut string, opts Options) (int64, int, error) {
+func fetchOCILayer(ctx context.Context, hc *http.Client, blobURL, authHeader string, layer ociLayer, realOut string, opts Options, prog *progressTracker) (int64, int, error) {
+	layerStart := time.Now()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, blobURL, nil)
 	if err != nil {
 		return 0, 0, err
@@ -297,8 +304,9 @@ func fetchOCILayer(ctx context.Context, hc *http.Client, blobURL, authHeader str
 		return 0, 0, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
 	}
 
+	var transferred int64
 	h := sha256.New()
-	reader := io.TeeReader(resp.Body, h)
+	reader := io.TeeReader(prog.wrapReader(resp.Body, &transferred), h)
 
 	var totalBytes int64
 	var files int
@@ -370,6 +378,14 @@ func fetchOCILayer(ctx context.Context, hc *http.Client, blobURL, authHeader str
 			return 0, 0, fmt.Errorf("layer digest mismatch: got %s, want %s", got, layer.Digest)
 		}
 	}
+	label := title
+	if label == "" {
+		label = layer.Digest
+		if len(label) > 19 {
+			label = label[:19]
+		}
+	}
+	prog.FileCompleted(label, transferred, 0, transferred, time.Since(layerStart))
 	return totalBytes, files, nil
 }
 

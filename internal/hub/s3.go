@@ -84,9 +84,15 @@ func downloadS3(ctx context.Context, hc *http.Client, opts Options) (*Result, er
 		return nil, err
 	}
 
+	rev := fmt.Sprintf("s3://%s/%s", opts.Bucket, strings.TrimSuffix(prefix, "/"))
+	prog := newProgressTracker(opts.ProgressWriter, opts.ProgressInterval, "files", len(files), sumFileSizes(files))
+	prog.Start(rev, "", opts.Concurrency)
+
 	var bytes, skipped, downloaded atomic.Int64
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(opts.Concurrency)
+	prog.StartTicker(gctx)
+	defer prog.Stop()
 	for _, f := range files {
 		g.Go(func() error {
 			dst, err := safeJoin(realOut, f.Path)
@@ -103,9 +109,10 @@ func downloadS3(ctx context.Context, hc *http.Client, opts Options) (*Result, er
 			if done {
 				skipped.Add(1)
 				bytes.Add(f.Size)
+				prog.FileSkipped(f.Path, f.Size)
 				return nil
 			}
-			n, err := fetchS3Object(gctx, hc, f, dst, region, opts)
+			n, err := fetchS3Object(gctx, hc, f, dst, region, opts, prog)
 			if err != nil {
 				return fmt.Errorf("download s3 %s: %w", f.Path, err)
 			}
@@ -118,7 +125,7 @@ func downloadS3(ctx context.Context, hc *http.Client, opts Options) (*Result, er
 		return nil, err
 	}
 	return &Result{
-		Revision:   fmt.Sprintf("s3://%s/%s", opts.Bucket, strings.TrimSuffix(prefix, "/")),
+		Revision:   rev,
 		Files:      len(files),
 		Bytes:      bytes.Load(),
 		Skipped:    int(skipped.Load()),
@@ -186,7 +193,8 @@ func listS3(ctx context.Context, hc *http.Client, base, bucket, prefix, region s
 	return files, nil
 }
 
-func fetchS3Object(ctx context.Context, hc *http.Client, f File, dst, region string, opts Options) (int64, error) {
+func fetchS3Object(ctx context.Context, hc *http.Client, f File, dst, region string, opts Options, prog *progressTracker) (int64, error) {
+	fileStart := time.Now()
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return 0, err
 	}
@@ -215,12 +223,15 @@ func fetchS3Object(ctx context.Context, hc *http.Client, f File, dst, region str
 	defer func() { _ = resp.Body.Close() }()
 
 	flags := os.O_CREATE | os.O_WRONLY
+	var resumed int64
 	switch resp.StatusCode {
 	case http.StatusPartialContent:
 		if offset == 0 {
 			flags |= os.O_TRUNC
 		} else {
 			flags |= os.O_APPEND
+			resumed = offset
+			prog.AddResumed(resumed)
 		}
 	case http.StatusOK:
 		offset = 0
@@ -234,8 +245,10 @@ func fetchS3Object(ctx context.Context, hc *http.Client, f File, dst, region str
 	if err != nil {
 		return 0, err
 	}
+	var transferred int64
+	reader := prog.wrapReader(resp.Body, &transferred)
 	bufPtr := hashBufPool.Get().(*[]byte)
-	written, cerr := io.CopyBuffer(out, resp.Body, *bufPtr)
+	written, cerr := io.CopyBuffer(out, reader, *bufPtr)
 	hashBufPool.Put(bufPtr)
 	if err := out.Close(); err != nil && cerr == nil {
 		cerr = err
@@ -251,6 +264,7 @@ func fetchS3Object(ctx context.Context, hc *http.Client, f File, dst, region str
 	if err := os.Rename(part, dst); err != nil {
 		return 0, err
 	}
+	prog.FileCompleted(f.Path, total, resumed, transferred, time.Since(fileStart))
 	return total, nil
 }
 

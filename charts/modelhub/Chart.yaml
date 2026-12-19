@@ -4,8 +4,8 @@ description: >-
   Kubernetes 公共模型注册与挂载算子：把全闪共享文件系统按 Namespace 投影为只读 Shadow PV/PVC，
   并通过 Pod Annotation 按模型版本（含基座 + LoRA 组合）或整池注入只读挂载。
 type: application
-version: 0.3.0
-appVersion: "0.3.0"
+version: 0.3.1
+appVersion: "0.3.1"
 kubeVersion: ">=1.30.0-0"
 keywords:
   - model

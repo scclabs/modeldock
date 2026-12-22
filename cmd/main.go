@@ -39,12 +39,12 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
-	"github.com/scclabs/modelhub/internal/controller"
-	"github.com/scclabs/modelhub/internal/metrics"
-	"github.com/scclabs/modelhub/internal/selection"
-	webhookv1 "github.com/scclabs/modelhub/internal/webhook/v1"
-	webhookv1alpha1 "github.com/scclabs/modelhub/internal/webhook/v1alpha1"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
+	"github.com/scclabs/modeldock/internal/controller"
+	"github.com/scclabs/modeldock/internal/metrics"
+	"github.com/scclabs/modeldock/internal/selection"
+	webhookv1 "github.com/scclabs/modeldock/internal/webhook/v1"
+	webhookv1alpha1 "github.com/scclabs/modeldock/internal/webhook/v1alpha1"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -55,7 +55,7 @@ var (
 
 func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
-	utilruntime.Must(modelhubv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(modeldockv1alpha1.AddToScheme(scheme))
 	// +kubebuilder:scaffold:scheme
 }
 
@@ -93,17 +93,17 @@ func main() {
 		"Comma separated namespaces that pools are never projected into.")
 	flag.BoolVar(&o.certRotation, "cert-rotation", true,
 		"Generate and rotate the webhook certificate and inject caBundle (disable when using cert-manager).")
-	flag.StringVar(&o.certSecret, "cert-secret", "modelhub-webhook-cert", "Secret holding the rotated certificate.")
-	flag.StringVar(&o.certServiceName, "cert-service-name", "modelhub-webhook", "Service fronting the webhook.")
-	flag.StringVar(&o.mutatingWebhook, "mutating-webhook-configuration", "modelhub-mutating",
+	flag.StringVar(&o.certSecret, "cert-secret", "modeldock-webhook-cert", "Secret holding the rotated certificate.")
+	flag.StringVar(&o.certServiceName, "cert-service-name", "modeldock-webhook", "Service fronting the webhook.")
+	flag.StringVar(&o.mutatingWebhook, "mutating-webhook-configuration", "modeldock-mutating",
 		"MutatingWebhookConfiguration to inject the CA into.")
-	flag.StringVar(&o.validatingHooks, "validating-webhook-configuration", "modelhub-validating",
+	flag.StringVar(&o.validatingHooks, "validating-webhook-configuration", "modeldock-validating",
 		"ValidatingWebhookConfiguration to inject the CA into.")
 	flag.Float64Var(&o.kubeAPIQPS, "kube-api-qps", 100, "QPS limit for Kubernetes API requests.")
 	flag.IntVar(&o.kubeAPIBurst, "kube-api-burst", 200, "Burst limit for Kubernetes API requests.")
 	flag.IntVar(&o.poolConcurrency, "pool-concurrency", 2, "Max concurrent reconciles for ClusterModelPool.")
 	flag.IntVar(&o.modelConcurrency, "model-concurrency", 4, "Max concurrent reconciles for ClusterModel and Model.")
-	flag.StringVar(&o.publishImage, "publish-image", os.Getenv("MODELHUB_PUBLISH_IMAGE"),
+	flag.StringVar(&o.publishImage, "publish-image", os.Getenv("MODELDOCK_PUBLISH_IMAGE"),
 		"Default container image for ModelSyncJob and ModelWarmup Jobs.")
 	flag.StringVar(&o.syncNamespace, "sync-namespace", os.Getenv("POD_NAMESPACE"),
 		"Namespace allowed to run ModelSyncJobs (empty allows all namespaces).")
@@ -149,7 +149,7 @@ func run(o options) error {
 		}),
 		HealthProbeBindAddress: o.probeAddr,
 		LeaderElection:         o.enableLeaderElection,
-		LeaderElectionID:       "modelhub.scclabs.dev",
+		LeaderElectionID:       "modeldock.scclabs.dev",
 		Cache:                  controller.CacheOptions(),
 	})
 	if err != nil {
@@ -164,7 +164,7 @@ func run(o options) error {
 		Client:                  mgr.GetClient(),
 		APIReader:               mgr.GetAPIReader(),
 		Scheme:                  mgr.GetScheme(),
-		Recorder:                mgr.GetEventRecorder("modelhub-controller"),
+		Recorder:                mgr.GetEventRecorder("modeldock-controller"),
 		Excluded:                excluded,
 		MaxConcurrentReconciles: o.poolConcurrency,
 	}).SetupWithManager(mgr); err != nil {
@@ -219,7 +219,7 @@ func run(o options) error {
 		if err := rotator.AddRotator(mgr, &rotator.CertRotator{
 			SecretKey:      types.NamespacedName{Namespace: ns, Name: o.certSecret},
 			CertDir:        o.webhookCertPath,
-			CAName:         "modelhub-ca",
+			CAName:         "modeldock-ca",
 			CAOrganization: "scclabs",
 			DNSName:        fmt.Sprintf("%s.%s.svc", o.certServiceName, ns),
 			ExtraDNSNames:  []string{fmt.Sprintf("%s.%s.svc.cluster.local", o.certServiceName, ns)},

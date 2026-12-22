@@ -2,13 +2,13 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "modelhub.fullname" . }}-metrics
+  name: {{ include "modeldock.fullname" . }}-metrics
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
 spec:
   selector:
-    {{- include "modelhub.selectorLabels" . | nindent 4 }}
+    {{- include "modeldock.selectorLabels" . | nindent 4 }}
   ports:
     - name: metrics
       port: {{ .Values.metrics.port }}
@@ -19,17 +19,17 @@ spec:
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
-  name: {{ include "modelhub.fullname" . }}
+  name: {{ include "modeldock.fullname" . }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
     {{- with .Values.metrics.serviceMonitor.additionalLabels }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
 spec:
   selector:
     matchLabels:
-      {{- include "modelhub.selectorLabels" . | nindent 6 }}
+      {{- include "modeldock.selectorLabels" . | nindent 6 }}
   endpoints:
     - port: metrics
       scheme: https

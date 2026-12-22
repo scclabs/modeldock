@@ -12,7 +12,7 @@ webhooks:
       namespace: system
       path: /mutate--v1-pod
   failurePolicy: Fail
-  name: pod-mutator.modelhub.scclabs.dev
+  name: pod-mutator.modeldock.scclabs.dev
   reinvocationPolicy: Never
   rules:
   - apiGroups:
@@ -36,12 +36,12 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /validate-modelhub-scclabs-dev-v1alpha1-clustermodel
+      path: /validate-modeldock-scclabs-dev-v1alpha1-clustermodel
   failurePolicy: Fail
-  name: vclustermodel-v1alpha1.modelhub.scclabs.dev
+  name: vclustermodel-v1alpha1.modeldock.scclabs.dev
   rules:
   - apiGroups:
-    - modelhub.scclabs.dev
+    - modeldock.scclabs.dev
     apiVersions:
     - v1alpha1
     operations:
@@ -56,12 +56,12 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /validate-modelhub-scclabs-dev-v1alpha1-clustermodelpool
+      path: /validate-modeldock-scclabs-dev-v1alpha1-clustermodelpool
   failurePolicy: Fail
-  name: vclustermodelpool-v1alpha1.modelhub.scclabs.dev
+  name: vclustermodelpool-v1alpha1.modeldock.scclabs.dev
   rules:
   - apiGroups:
-    - modelhub.scclabs.dev
+    - modeldock.scclabs.dev
     apiVersions:
     - v1alpha1
     operations:
@@ -76,12 +76,12 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /validate-modelhub-scclabs-dev-v1alpha1-model
+      path: /validate-modeldock-scclabs-dev-v1alpha1-model
   failurePolicy: Fail
-  name: vmodel-v1alpha1.modelhub.scclabs.dev
+  name: vmodel-v1alpha1.modeldock.scclabs.dev
   rules:
   - apiGroups:
-    - modelhub.scclabs.dev
+    - modeldock.scclabs.dev
     apiVersions:
     - v1alpha1
     operations:
@@ -96,12 +96,12 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /validate-modelhub-scclabs-dev-v1alpha1-modelsyncjob
+      path: /validate-modeldock-scclabs-dev-v1alpha1-modelsyncjob
   failurePolicy: Fail
-  name: vmodelsyncjob-v1alpha1.modelhub.scclabs.dev
+  name: vmodelsyncjob-v1alpha1.modeldock.scclabs.dev
   rules:
   - apiGroups:
-    - modelhub.scclabs.dev
+    - modeldock.scclabs.dev
     apiVersions:
     - v1alpha1
     operations:
@@ -116,12 +116,12 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /validate-modelhub-scclabs-dev-v1alpha1-modelwarmup
+      path: /validate-modeldock-scclabs-dev-v1alpha1-modelwarmup
   failurePolicy: Fail
-  name: vmodelwarmup-v1alpha1.modelhub.scclabs.dev
+  name: vmodelwarmup-v1alpha1.modeldock.scclabs.dev
   rules:
   - apiGroups:
-    - modelhub.scclabs.dev
+    - modeldock.scclabs.dev
     apiVersions:
     - v1alpha1
     operations:

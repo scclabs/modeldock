@@ -1,4 +1,4 @@
-module github.com/scclabs/modelhub
+module github.com/scclabs/modeldock
 
 go 1.26.0
 
@@ -67,7 +67,7 @@ require (
 	github.com/prometheus/client_model v0.6.2 // indirect
 	github.com/prometheus/common v0.70.0 // indirect
 	github.com/prometheus/procfs v0.21.1 // indirect
-	github.com/scclabs/modelhub/api v0.0.0
+	github.com/scclabs/modeldock/api v0.0.0
 	github.com/spf13/cobra v1.10.2 // indirect
 	github.com/spf13/pflag v1.0.10 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
@@ -115,4 +115,4 @@ require (
 	sigs.k8s.io/yaml v1.6.0
 )
 
-replace github.com/scclabs/modelhub/api => ./api
+replace github.com/scclabs/modeldock/api => ./api

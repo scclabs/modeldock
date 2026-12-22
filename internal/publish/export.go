@@ -28,7 +28,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
 )
 
 // ExportOptions controls GitOps catalog export of ClusterModels.
@@ -53,7 +53,7 @@ func Export(ctx context.Context, opts ExportOptions) (*ExportResult, error) {
 		return nil, errors.New("kubernetes client is required for export")
 	}
 
-	list := &modelhubv1alpha1.ClusterModelList{}
+	list := &modeldockv1alpha1.ClusterModelList{}
 	if err := opts.Client.List(ctx, list); err != nil {
 		return nil, fmt.Errorf("list ClusterModels: %w", err)
 	}
@@ -61,7 +61,7 @@ func Export(ctx context.Context, opts ExportOptions) (*ExportResult, error) {
 		return nil, err
 	}
 
-	slices.SortFunc(list.Items, func(a, b modelhubv1alpha1.ClusterModel) int {
+	slices.SortFunc(list.Items, func(a, b modeldockv1alpha1.ClusterModel) int {
 		if a.Name < b.Name {
 			return -1
 		}
@@ -91,9 +91,9 @@ func Export(ctx context.Context, opts ExportOptions) (*ExportResult, error) {
 			continue
 		}
 
-		clean := modelhubv1alpha1.ClusterModel{
+		clean := modeldockv1alpha1.ClusterModel{
 			TypeMeta: metav1.TypeMeta{
-				APIVersion: modelhubv1alpha1.GroupVersion.String(),
+				APIVersion: modeldockv1alpha1.GroupVersion.String(),
 				Kind:       "ClusterModel",
 			},
 			ObjectMeta: metav1.ObjectMeta{

@@ -27,27 +27,27 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
-	"github.com/scclabs/modelhub/internal/naming"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
+	"github.com/scclabs/modeldock/internal/naming"
 )
 
 // PoolTemplate precomputes the per-pool projection invariants once so
 // projecting into N namespaces avoids repeated slice/map allocations.
 type PoolTemplate struct {
 	PoolName             string
-	Purpose              modelhubv1alpha1.PoolPurpose
+	Purpose              modeldockv1alpha1.PoolPurpose
 	ClaimName            string
 	Capacity             resource.Quantity
 	StorageClassName     string
 	MountOptions         []string
 	OwnerReferences      []metav1.OwnerReference
-	CSI                  *modelhubv1alpha1.CSIPoolSource
+	CSI                  *modeldockv1alpha1.CSIPoolSource
 	VolumeHandleTemplate string
-	NFS                  *modelhubv1alpha1.NFSPoolSource
+	NFS                  *modeldockv1alpha1.NFSPoolSource
 }
 
 // ForPoolTemplate builds the immutable per-pool projection template.
-func ForPoolTemplate(pool *modelhubv1alpha1.ClusterModelPool) PoolTemplate {
+func ForPoolTemplate(pool *modeldockv1alpha1.ClusterModelPool) PoolTemplate {
 	t := PoolTemplate{
 		PoolName:         pool.Name,
 		Purpose:          pool.EffectivePurpose(),
@@ -58,7 +58,7 @@ func ForPoolTemplate(pool *modelhubv1alpha1.ClusterModelPool) PoolTemplate {
 	}
 	if pool.UID != "" {
 		t.OwnerReferences = []metav1.OwnerReference{{
-			APIVersion:         modelhubv1alpha1.GroupVersion.String(),
+			APIVersion:         modeldockv1alpha1.GroupVersion.String(),
 			Kind:               "ClusterModelPool",
 			Name:               pool.Name,
 			UID:                pool.UID,
@@ -69,7 +69,7 @@ func ForPoolTemplate(pool *modelhubv1alpha1.ClusterModelPool) PoolTemplate {
 		t.CSI = c
 		tmpl := c.VolumeHandleTemplate
 		if tmpl == "" {
-			tmpl = modelhubv1alpha1.DefaultVolumeHandleTemplate
+			tmpl = modeldockv1alpha1.DefaultVolumeHandleTemplate
 		}
 		t.VolumeHandleTemplate = tmpl
 	} else if pool.Spec.Source.NFS != nil {
@@ -81,9 +81,9 @@ func ForPoolTemplate(pool *modelhubv1alpha1.ClusterModelPool) PoolTemplate {
 // LabelsFor returns the managed labels map for namespace.
 func (t PoolTemplate) LabelsFor(namespace string) map[string]string {
 	return map[string]string{
-		modelhubv1alpha1.LabelManaged:  modelhubv1alpha1.LabelManagedValue,
-		modelhubv1alpha1.LabelPool:     t.PoolName,
-		modelhubv1alpha1.LabelTargetNS: namespace,
+		modeldockv1alpha1.LabelManaged:  modeldockv1alpha1.LabelManagedValue,
+		modeldockv1alpha1.LabelPool:     t.PoolName,
+		modeldockv1alpha1.LabelTargetNS: namespace,
 	}
 }
 
@@ -92,7 +92,7 @@ func (t PoolTemplate) PersistentVolume(namespace string) *corev1.PersistentVolum
 	var src corev1.PersistentVolumeSource
 	if t.CSI != nil {
 		attrs := copyMap(t.CSI.VolumeAttributes)
-		if t.Purpose == modelhubv1alpha1.PoolPurposeTenantManaged && len(attrs) > 0 {
+		if t.Purpose == modeldockv1alpha1.PoolPurposeTenantManaged && len(attrs) > 0 {
 			for k, v := range attrs {
 				attrs[k] = naming.VolumeHandle(v, t.PoolName, namespace)
 			}
@@ -108,7 +108,7 @@ func (t PoolTemplate) PersistentVolume(namespace string) *corev1.PersistentVolum
 		}
 	} else if t.NFS != nil {
 		nfsPath := t.NFS.Path
-		if t.Purpose == modelhubv1alpha1.PoolPurposeTenantManaged {
+		if t.Purpose == modeldockv1alpha1.PoolPurposeTenantManaged {
 			nfsPath = naming.VolumeHandle(nfsPath, t.PoolName, namespace)
 		}
 		src.NFS = &corev1.NFSVolumeSource{

@@ -27,7 +27,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
 )
 
 var _ = Describe("CRD validation rules", func() {
@@ -51,14 +51,14 @@ var _ = Describe("CRD validation rules", func() {
 		return err
 	}
 
-	It("limits pool names to 49 characters", func() {
-		p := newPool(strings.Repeat("a", 50), "x")
-		expectInvalid(k8sClient.Create(ctx, p), "at most 49 characters")
+	It("limits pool names to 48 characters", func() {
+		p := newPool(strings.Repeat("a", 49), "x")
+		expectInvalid(k8sClient.Create(ctx, p), "at most 48 characters")
 	})
 
 	It("requires exactly one backend", func() {
 		p := newPool(uniq("pool"), "x")
-		p.Spec.Source.NFS = &modelhubv1alpha1.NFSPoolSource{Server: "s", Path: "/p"}
+		p.Spec.Source.NFS = &modeldockv1alpha1.NFSPoolSource{Server: "s", Path: "/p"}
 		expectInvalid(k8sClient.Create(ctx, p), "exactly one of csi or nfs")
 	})
 
@@ -71,80 +71,80 @@ var _ = Describe("CRD validation rules", func() {
 	It("keeps the source, capacity and storage class immutable", func() {
 		p := newPool(uniq("pool"), "x")
 		Expect(k8sClient.Create(ctx, p)).To(Succeed())
-		Expect(*p.Spec.StorageClassName).To(Equal("modelhub-static"))
-		Expect(p.Spec.Source.CSI.VolumeHandleTemplate).To(Equal("modelhub-{pool}-{namespace}"))
+		Expect(*p.Spec.StorageClassName).To(Equal("modeldock-static"))
+		Expect(p.Spec.Source.CSI.VolumeHandleTemplate).To(Equal("modeldock-{pool}-{namespace}"))
 
-		cur := &modelhubv1alpha1.ClusterModelPool{ObjectMeta: metav1.ObjectMeta{Name: p.Name}}
+		cur := &modeldockv1alpha1.ClusterModelPool{ObjectMeta: metav1.ObjectMeta{Name: p.Name}}
 		expectInvalid(update(cur, func() { cur.Spec.Source.CSI.Driver = "other.csi" }), "source is immutable")
 		expectInvalid(update(cur, func() { cur.Spec.Capacity = resource.MustParse("1Ti") }), "capacity is immutable")
 		Expect(update(cur, func() { cur.Spec.MountOptions = []string{"nconnect=8"} })).To(Succeed())
 	})
 
-	newModel := func(name string, versions ...modelhubv1alpha1.ModelVersion) *modelhubv1alpha1.ClusterModel {
-		return &modelhubv1alpha1.ClusterModel{
+	newModel := func(name string, versions ...modeldockv1alpha1.ModelVersion) *modeldockv1alpha1.ClusterModel {
+		return &modeldockv1alpha1.ClusterModel{
 			ObjectMeta: metav1.ObjectMeta{Name: name},
-			Spec: modelhubv1alpha1.ClusterModelSpec{
+			Spec: modeldockv1alpha1.ClusterModelSpec{
 				DisplayName: "d", PoolRef: "some-pool", Versions: versions,
 			},
 		}
 	}
 
 	It("validates model names and versions", func() {
-		expectInvalid(k8sClient.Create(ctx, newModel("Bad.Name", modelhubv1alpha1.ModelVersion{Version: "v1"})), "DNS label")
-		expectInvalid(k8sClient.Create(ctx, newModel(uniq("ds"), modelhubv1alpha1.ModelVersion{Version: "current"})), "reserved")
-		expectInvalid(k8sClient.Create(ctx, newModel(uniq("ds"), modelhubv1alpha1.ModelVersion{Version: "../x"})), "should match")
+		expectInvalid(k8sClient.Create(ctx, newModel("Bad.Name", modeldockv1alpha1.ModelVersion{Version: "v1"})), "DNS label")
+		expectInvalid(k8sClient.Create(ctx, newModel(uniq("ds"), modeldockv1alpha1.ModelVersion{Version: "current"})), "reserved")
+		expectInvalid(k8sClient.Create(ctx, newModel(uniq("ds"), modeldockv1alpha1.ModelVersion{Version: "../x"})), "should match")
 		expectInvalid(k8sClient.Create(ctx, newModel(uniq("ds"),
-			modelhubv1alpha1.ModelVersion{Version: "v1"}, modelhubv1alpha1.ModelVersion{Version: "v1"})), "Duplicate value")
+			modeldockv1alpha1.ModelVersion{Version: "v1"}, modeldockv1alpha1.ModelVersion{Version: "v1"})), "Duplicate value")
 	})
 
 	It("rejects a defaultVersion that is missing or Preparing", func() {
-		d := newModel(uniq("ds"), modelhubv1alpha1.ModelVersion{Version: "v1"})
+		d := newModel(uniq("ds"), modeldockv1alpha1.ModelVersion{Version: "v1"})
 		d.Spec.DefaultVersion = "v1"
 		expectInvalid(k8sClient.Create(ctx, d), "defaultVersion")
 		d.Spec.DefaultVersion = "v2"
 		expectInvalid(k8sClient.Create(ctx, d), "defaultVersion")
-		d.Spec.Versions[0].State = modelhubv1alpha1.VersionStateReady
+		d.Spec.Versions[0].State = modeldockv1alpha1.VersionStateReady
 		d.Spec.DefaultVersion = "v1"
 		Expect(k8sClient.Create(ctx, d)).To(Succeed())
-		Expect(d.Spec.Versions[0].State).To(Equal(modelhubv1alpha1.VersionStateReady))
+		Expect(d.Spec.Versions[0].State).To(Equal(modeldockv1alpha1.VersionStateReady))
 
-		cur := &modelhubv1alpha1.ClusterModel{ObjectMeta: metav1.ObjectMeta{Name: d.Name}}
+		cur := &modeldockv1alpha1.ClusterModel{ObjectMeta: metav1.ObjectMeta{Name: d.Name}}
 		expectInvalid(update(cur, func() { cur.Spec.PoolRef = "another" }), "poolRef is immutable")
 	})
 
 	It("ties baseModelRef to the artifact type and keeps it immutable", func() {
-		ready := modelhubv1alpha1.ModelVersion{Version: "v1", State: modelhubv1alpha1.VersionStateReady}
+		ready := modeldockv1alpha1.ModelVersion{Version: "v1", State: modeldockv1alpha1.VersionStateReady}
 		full := newModel(uniq("model"), ready)
-		full.Spec.BaseModelRef = &modelhubv1alpha1.ModelReference{Name: "base", Version: "v1"}
+		full.Spec.BaseModelRef = &modeldockv1alpha1.ModelReference{Name: "base", Version: "v1"}
 		expectInvalid(k8sClient.Create(ctx, full), "baseModelRef must be set if and only if")
 
 		lora := newModel(uniq("model"), ready)
-		lora.Spec.ArtifactType = modelhubv1alpha1.ArtifactTypeLoRAAdapter
+		lora.Spec.ArtifactType = modeldockv1alpha1.ArtifactTypeLoRAAdapter
 		expectInvalid(k8sClient.Create(ctx, lora), "baseModelRef must be set if and only if")
 
-		lora.Spec.BaseModelRef = &modelhubv1alpha1.ModelReference{Name: "base", Version: "current"}
+		lora.Spec.BaseModelRef = &modeldockv1alpha1.ModelReference{Name: "base", Version: "current"}
 		expectInvalid(k8sClient.Create(ctx, lora), "reserved")
 
 		lora.Spec.BaseModelRef.Version = "v1"
 		Expect(k8sClient.Create(ctx, lora)).To(Succeed())
-		Expect(lora.Spec.Category).To(Equal(modelhubv1alpha1.CategoryLLM))
+		Expect(lora.Spec.Category).To(Equal(modeldockv1alpha1.CategoryLLM))
 
-		cur := &modelhubv1alpha1.ClusterModel{ObjectMeta: metav1.ObjectMeta{Name: lora.Name}}
+		cur := &modeldockv1alpha1.ClusterModel{ObjectMeta: metav1.ObjectMeta{Name: lora.Name}}
 		expectInvalid(update(cur, func() { cur.Spec.BaseModelRef.Version = "v2" }), "baseModelRef is immutable")
-		expectInvalid(update(cur, func() { cur.Spec.ArtifactType = modelhubv1alpha1.ArtifactTypeDraftModel }), "artifactType is immutable")
+		expectInvalid(update(cur, func() { cur.Spec.ArtifactType = modeldockv1alpha1.ArtifactTypeDraftModel }), "artifactType is immutable")
 	})
 
 	It("defaults FullWeight and rejects unknown categories and digests", func() {
-		m := newModel(uniq("model"), modelhubv1alpha1.ModelVersion{Version: "v1"})
+		m := newModel(uniq("model"), modeldockv1alpha1.ModelVersion{Version: "v1"})
 		m.Spec.Category = "Weird"
 		expectInvalid(k8sClient.Create(ctx, m), "Unsupported value")
 
-		m.Spec.Category = modelhubv1alpha1.CategoryEmbedding
+		m.Spec.Category = modeldockv1alpha1.CategoryEmbedding
 		m.Spec.Versions[0].Digest = "md5:abc"
 		expectInvalid(k8sClient.Create(ctx, m), "should match")
 
 		m.Spec.Versions[0].Digest = ""
 		Expect(k8sClient.Create(ctx, m)).To(Succeed())
-		Expect(m.Spec.ArtifactType).To(Equal(modelhubv1alpha1.ArtifactTypeFullWeight))
+		Expect(m.Spec.ArtifactType).To(Equal(modeldockv1alpha1.ArtifactTypeFullWeight))
 	})
 })

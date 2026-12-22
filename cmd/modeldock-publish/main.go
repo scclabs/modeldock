@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Command modelhub-publish downloads, inspects and publishes model versions.
+// Command modeldock-publish downloads, inspects and publishes model versions.
 // It runs where the pool storage is mounted read-write, moves
 // staging/<name>/<version> to published/<name>/<version>, maintains the
 // current symlink and updates the ClusterModel.
@@ -38,10 +38,10 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
-	"github.com/scclabs/modelhub/internal/hub"
-	"github.com/scclabs/modelhub/internal/modelmeta"
-	"github.com/scclabs/modelhub/internal/publish"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
+	"github.com/scclabs/modeldock/internal/hub"
+	"github.com/scclabs/modeldock/internal/modelmeta"
+	"github.com/scclabs/modeldock/internal/publish"
 )
 
 const (
@@ -51,21 +51,21 @@ const (
 )
 
 const usage = `Usage:
-  modelhub-publish download    (--out DIR | --root DIR --model NAME --version V)
+  modeldock-publish download    (--out DIR | --root DIR --model NAME --version V)
                                [--provider HuggingFace|ModelScope|S3|OCI] [--repo-id ORG/REPO]
                                [--bucket BUCKET --prefix PREFIX --region REGION]
                                [--revision REV] [--endpoint URL] [--include GLOBS] [--exclude GLOBS] [--concurrency N]
-  modelhub-publish inspect     --dir DIR [--artifact-type T] [--allow-unsafe-formats] [--digest=false]
-  modelhub-publish publish     --root DIR --model NAME --version V [--register] [--set-default]
+  modeldock-publish inspect     --dir DIR [--artifact-type T] [--allow-unsafe-formats] [--digest=false]
+  modeldock-publish publish     --root DIR --model NAME --version V [--register] [--set-default]
                                [--dedup] [--allow-unsafe-formats] [--include-training-states]
-  modelhub-publish set-default --root DIR --model NAME --version V
-  modelhub-publish deprecate   --model NAME --version V
-  modelhub-publish gc          --root DIR [--dry-run=true] [--staging-ttl 24h] [--blob-grace 1h] [--prune-unregistered]
-  modelhub-publish verify      --root DIR [--model NAME] [--version V] [--pool POOL] [--concurrency N]
-  modelhub-publish promote     --from-root DIR --to-root DIR --namespace NS --model NAME --version V --to-pool POOL
+  modeldock-publish set-default --root DIR --model NAME --version V
+  modeldock-publish deprecate   --model NAME --version V
+  modeldock-publish gc          --root DIR [--dry-run=true] [--staging-ttl 24h] [--blob-grace 1h] [--prune-unregistered]
+  modeldock-publish verify      --root DIR [--model NAME] [--version V] [--pool POOL] [--concurrency N]
+  modeldock-publish promote     --from-root DIR --to-root DIR --namespace NS --model NAME --version V --to-pool POOL
                                [--to-model NAME] [--to-version V] [--set-default] [--dedup]
-  modelhub-publish export      --out DIR [--pool POOL] [--model NAME]
-  modelhub-publish warmup      --dir DIR [--concurrency N]
+  modeldock-publish export      --out DIR [--pool POOL] [--model NAME]
+  modeldock-publish warmup      --dir DIR [--concurrency N]
 
 --root is the pool storage root that contains staging/, published/ and blobs/.
 The kube context comes from KUBECONFIG or the in-cluster service account.
@@ -197,7 +197,7 @@ func run(ctx context.Context, cmd string, args []string) error {
 	} else if cmd == cmdDeprecate {
 		return errors.New("deprecate only updates the ClusterModel and cannot run with --skip-api")
 	}
-	update := func(mutate func(*modelhubv1alpha1.ClusterModel) error) error {
+	update := func(mutate func(*modeldockv1alpha1.ClusterModel) error) error {
 		if c == nil {
 			return nil
 		}
@@ -212,7 +212,7 @@ func run(ctx context.Context, cmd string, args []string) error {
 		if err := layout.SetCurrent(o.name, o.version); err != nil {
 			return err
 		}
-		return update(func(m *modelhubv1alpha1.ClusterModel) error {
+		return update(func(m *modeldockv1alpha1.ClusterModel) error {
 			v, ok := m.FindVersion(o.version)
 			if !ok || !v.Mountable() {
 				return fmt.Errorf("ClusterModel %s version %q is not Ready", m.Name, o.version)
@@ -221,17 +221,17 @@ func run(ctx context.Context, cmd string, args []string) error {
 			return nil
 		})
 	default: // deprecate
-		return update(publish.SetState(o.version, modelhubv1alpha1.VersionStateDeprecated, false))
+		return update(publish.SetState(o.version, modeldockv1alpha1.VersionStateDeprecated, false))
 	}
 }
 
 func runPublish(
 	ctx context.Context, o options, c client.Client, layout publish.Layout,
-	update func(func(*modelhubv1alpha1.ClusterModel) error) error,
+	update func(func(*modeldockv1alpha1.ClusterModel) error) error,
 ) error {
-	artifactType := modelhubv1alpha1.ArtifactType(o.artifactType)
+	artifactType := modeldockv1alpha1.ArtifactType(o.artifactType)
 	if c != nil {
-		m := &modelhubv1alpha1.ClusterModel{}
+		m := &modeldockv1alpha1.ClusterModel{}
 		if err := c.Get(ctx, types.NamespacedName{Name: o.name}, m); err != nil {
 			return fmt.Errorf("get ClusterModel %s: %w", o.name, err)
 		}
@@ -245,7 +245,7 @@ func runPublish(
 		}
 	}
 	if artifactType == "" {
-		artifactType = modelhubv1alpha1.ArtifactTypeFullWeight
+		artifactType = modeldockv1alpha1.ArtifactTypeFullWeight
 	}
 
 	staging := layout.Staging(o.name, o.version)
@@ -289,8 +289,8 @@ func runPublish(
 	}
 
 	md := publish.NewVersionMetadata(insp, manifest)
-	return update(func(m *modelhubv1alpha1.ClusterModel) error {
-		if err := publish.SetState(o.version, modelhubv1alpha1.VersionStateReady, o.register)(m); err != nil {
+	return update(func(m *modeldockv1alpha1.ClusterModel) error {
+		if err := publish.SetState(o.version, modeldockv1alpha1.VersionStateReady, o.register)(m); err != nil {
 			return err
 		}
 		for i := range m.Spec.Versions {
@@ -468,25 +468,25 @@ func printJSON(v any) error {
 }
 
 type inspectReport struct {
-	Dir                 string                           `json:"dir"`
-	ArtifactType        modelhubv1alpha1.ArtifactType    `json:"artifactType"`
-	Digest              string                           `json:"digest,omitempty"`
-	TotalBytes          int64                            `json:"totalBytes"`
-	Size                string                           `json:"size"`
-	FileCount           int                              `json:"fileCount"`
-	ShardCount          int                              `json:"shardCount"`
-	UnsafeSerialization bool                             `json:"unsafeSerialization"`
-	ServingProfile      *modelhubv1alpha1.ServingProfile `json:"servingProfile,omitempty"`
-	LoRASpec            *modelhubv1alpha1.LoRASpec       `json:"loraSpec,omitempty"`
+	Dir                 string                            `json:"dir"`
+	ArtifactType        modeldockv1alpha1.ArtifactType    `json:"artifactType"`
+	Digest              string                            `json:"digest,omitempty"`
+	TotalBytes          int64                             `json:"totalBytes"`
+	Size                string                            `json:"size"`
+	FileCount           int                               `json:"fileCount"`
+	ShardCount          int                               `json:"shardCount"`
+	UnsafeSerialization bool                              `json:"unsafeSerialization"`
+	ServingProfile      *modeldockv1alpha1.ServingProfile `json:"servingProfile,omitempty"`
+	LoRASpec            *modeldockv1alpha1.LoRASpec       `json:"loraSpec,omitempty"`
 }
 
 func runInspect(o options) error {
 	if o.dir == "" {
 		return errors.New("--dir is required")
 	}
-	at := modelhubv1alpha1.ArtifactType(o.artifactType)
+	at := modeldockv1alpha1.ArtifactType(o.artifactType)
 	if at == "" {
-		at = modelhubv1alpha1.ArtifactTypeFullWeight
+		at = modeldockv1alpha1.ArtifactTypeFullWeight
 	}
 	insp, err := modelmeta.InspectDir(o.dir, at, modelmeta.InspectOptions{
 		AllowUnsafeFormats:    o.allowUnsafe,
@@ -521,7 +521,7 @@ func runInspect(o options) error {
 
 func newClient() (client.Client, error) {
 	scheme := runtime.NewScheme()
-	utilruntime.Must(modelhubv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(modeldockv1alpha1.AddToScheme(scheme))
 	cfg, err := ctrl.GetConfig()
 	if err != nil {
 		return nil, err

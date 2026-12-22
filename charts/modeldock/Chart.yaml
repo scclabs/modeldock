@@ -1,11 +1,11 @@
 apiVersion: v2
-name: modelhub
+name: modeldock
 description: >-
   Kubernetes 公共模型注册与挂载算子：把全闪共享文件系统按 Namespace 投影为只读 Shadow PV/PVC，
   并通过 Pod Annotation 按模型版本（含基座 + LoRA 组合）或整池注入只读挂载。
 type: application
-version: 0.3.3
-appVersion: "0.3.3"
+version: 0.4.0
+appVersion: "0.4.0"
 kubeVersion: ">=1.30.0-0"
 keywords:
   - model
@@ -13,10 +13,10 @@ keywords:
   - inference
   - storage
   - operator
-home: https://github.com/scclabs/modelhub
+home: https://github.com/scclabs/modeldock
 sources:
-  - https://github.com/scclabs/modelhub
+  - https://github.com/scclabs/modeldock
 maintainers:
   - name: scclabs
 annotations:
-  org.opencontainers.image.source: https://github.com/scclabs/modelhub
+  org.opencontainers.image.source: https://github.com/scclabs/modeldock

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# End-to-end test against a real cluster with modelhub installed.
+# End-to-end test against a real cluster with modeldock installed.
 #
 # It provisions a scratch directory from an NFS StorageClass (csi-driver-nfs),
-# publishes a base model and a LoRA adapter into it with modelhub-publish
+# publishes a base model and a LoRA adapter into it with modeldock-publish
 # (and checks that unsafe directories are refused), projects the directory as
 # a ClusterModelPool into labelled test namespaces and checks mounting,
 # read-only enforcement, admission denials, the ValidatingAdmissionPolicy,
@@ -10,8 +10,8 @@
 # $E2E_PREFIX and removed on exit unless E2E_KEEP=1.
 set -euo pipefail
 
-P="${E2E_PREFIX:-mhe2e}"
-RELEASE_NS="${MODELHUB_NAMESPACE:-modelhub-system}"
+P="${E2E_PREFIX:-mde2e}"
+RELEASE_NS="${MODELDOCK_NAMESPACE:-modeldock-system}"
 STORAGE_CLASS="${E2E_STORAGE_CLASS:-shared-nfs}"
 BUSYBOX="${E2E_BUSYBOX_IMAGE:-busybox:1.36}"
 TIMEOUT="${E2E_TIMEOUT:-180}"
@@ -20,12 +20,12 @@ DATA_NS="${P}-data"   # holds the read-write scratch volume and the publisher
 T1="${P}-t1"          # selected tenant
 T2="${P}-t2"          # unselected tenant
 T3="${P}-t3"          # selected tenant that gets deleted
-SEL_KEY="modelhub.scclabs.dev/e2e"
+SEL_KEY="modeldock.scclabs.dev/e2e"
 POOL="${P}-csi"
 BASE="${P}-base"      # FullWeight, v1 (default) + v2 Ready, v3 Preparing
 LORA="${P}-lora"      # LoRAAdapter on ${BASE} v1
 BAD="${P}-bad"        # FullWeight whose staging directories must be refused
-CLAIM="modelhub-pool-${POOL}"
+CLAIM="modeldock-pool-${POOL}"
 ENV_BASE="MODEL_$(echo "${BASE}" | tr 'a-z-' 'A-Z_')_DIR"
 ENV_LORA="MODEL_$(echo "${LORA}" | tr 'a-z-' 'A-Z_')_DIR"
 # A minimal valid safetensors file: one BF16 tensor "w" of shape [4].
@@ -74,7 +74,7 @@ pvc_phase() { kubectl -n "$1" get pvc "${CLAIM}" -o jsonpath='{.status.phase}' 2
 pvc_bound() { [[ "$(pvc_phase "$1")" == "Bound" ]]; }
 pvc_gone() { ! kubectl -n "$1" get pvc "${CLAIM}" >/dev/null 2>&1; }
 pvc_terminating() { [[ -n "$(kubectl -n "$1" get pvc "${CLAIM}" -o jsonpath='{.metadata.deletionTimestamp}' 2>/dev/null)" ]]; }
-pv_gone() { ! kubectl get pv "pv-modelhub-${POOL}-$1" >/dev/null 2>&1; }
+pv_gone() { ! kubectl get pv "pv-modeldock-${POOL}-$1" >/dev/null 2>&1; }
 pod_ready() { kubectl -n "$1" wait pod "$2" --for=condition=Ready --timeout=5s; }
 in_pod() { local ns="$1" pod="$2"; shift 2; kubectl -n "${ns}" exec "${pod}" -- sh -c "$*"; }
 
@@ -86,7 +86,7 @@ metadata:
   name: $2
   namespace: $1
   annotations:
-    modelhub.scclabs.dev/mounts: '$3'
+    modeldock.scclabs.dev/mounts: '$3'
 spec:
   terminationGracePeriodSeconds: 1
   containers:
@@ -97,11 +97,11 @@ YAML
 }
 
 log "Preflight"
-kubectl -n "${RELEASE_NS}" rollout status deploy -l app.kubernetes.io/name=modelhub --timeout=60s >/dev/null 2>&1 ||
-  kubectl -n "${RELEASE_NS}" wait deploy -l app.kubernetes.io/name=modelhub --for=condition=Available --timeout=60s
-IMAGE="${MODELHUB_IMAGE:-$(kubectl -n "${RELEASE_NS}" get deploy -l app.kubernetes.io/name=modelhub \
+kubectl -n "${RELEASE_NS}" rollout status deploy -l app.kubernetes.io/name=modeldock --timeout=60s >/dev/null 2>&1 ||
+  kubectl -n "${RELEASE_NS}" wait deploy -l app.kubernetes.io/name=modeldock --for=condition=Available --timeout=60s
+IMAGE="${MODELDOCK_IMAGE:-$(kubectl -n "${RELEASE_NS}" get deploy -l app.kubernetes.io/name=modeldock \
   -o jsonpath='{.items[0].spec.template.spec.containers[0].image}')}"
-ADMIN_ROLE="$(kubectl get clusterrole -l app.kubernetes.io/name=modelhub -o name | grep -- '-admin$' | head -1)"
+ADMIN_ROLE="$(kubectl get clusterrole -l app.kubernetes.io/name=modeldock -o name | grep -- '-admin$' | head -1)"
 echo "image=${IMAGE} adminRole=${ADMIN_ROLE} storageClass=${STORAGE_CLASS}"
 
 log "Provisioning scratch storage"
@@ -129,12 +129,12 @@ echo "scratch=${SERVER}:${ROOT}"
 
 log "Creating pool and models"
 kubectl apply -f - >/dev/null <<YAML
-apiVersion: modelhub.scclabs.dev/v1alpha1
+apiVersion: modeldock.scclabs.dev/v1alpha1
 kind: ClusterModelPool
 metadata:
   name: ${POOL}
 spec:
-  displayName: modelhub e2e
+  displayName: modeldock e2e
   capacity: 1Gi
   namespaceSelector:
     matchLabels:
@@ -147,7 +147,7 @@ spec:
         server: ${SERVER}
         share: ${ROOT}/published
 ---
-apiVersion: modelhub.scclabs.dev/v1alpha1
+apiVersion: modeldock.scclabs.dev/v1alpha1
 kind: ClusterModel
 metadata:
   name: ${BASE}
@@ -159,7 +159,7 @@ spec:
     - version: v2
     - version: v3
 ---
-apiVersion: modelhub.scclabs.dev/v1alpha1
+apiVersion: modeldock.scclabs.dev/v1alpha1
 kind: ClusterModel
 metadata:
   name: ${LORA}
@@ -173,7 +173,7 @@ spec:
   versions:
     - version: v1
 ---
-apiVersion: modelhub.scclabs.dev/v1alpha1
+apiVersion: modeldock.scclabs.dev/v1alpha1
 kind: ClusterModel
 metadata:
   name: ${BAD}
@@ -194,7 +194,7 @@ publish_step() { # publish_step <container> <args...>
   local name="$1"; shift
   printf '    - name: %s\n      image: %s\n      securityContext: {runAsUser: 0}\n      args: [' "${name}" "${IMAGE}"
   local first=1; for a in "$@"; do ((first)) || printf ', '; printf '"%s"' "${a}"; first=0; done
-  printf ']\n      command: [/modelhub-publish]\n      volumeMounts: [{name: store, mountPath: /store}]\n'
+  printf ']\n      command: [/modeldock-publish]\n      volumeMounts: [{name: store, mountPath: /store}]\n'
 }
 publisher_pod() { # publisher_pod <name> <stage script>; containers follow on stdin
   cat <<YAML
@@ -221,7 +221,7 @@ $(sed 's/^/          /' <<<"$2")
 YAML
 }
 
-log "Scenario 8: modelhub-publish refuses unsafe directories"
+log "Scenario 8: modeldock-publish refuses unsafe directories"
 {
   publisher_pod bad-publisher "
 st=/store/staging/${BAD}
@@ -299,7 +299,7 @@ kubectl create ns "${T2}" >/dev/null
 kubectl label ns "${T1}" "${SEL_KEY}=${P}" >/dev/null
 eventually "shadow PVC in ${T1} is Bound" pvc_bound "${T1}"
 check "no shadow PVC in unselected ${T2}" pvc_gone "${T2}"
-PVJSON="$(kubectl get pv "pv-modelhub-${POOL}-${T1}" -o json)"
+PVJSON="$(kubectl get pv "pv-modeldock-${POOL}-${T1}" -o json)"
 check "shadow PV is Retain/ReadOnlyMany/read-only with ro option" python3 -c '
 import json, sys
 pv = json.loads(sys.argv[1])["spec"]
@@ -328,7 +328,7 @@ assert mounts["/models/base"]["subPath"] == base + "/v1" and mounts["/models/bas
 assert mounts["/models/lora"]["subPath"] == lora + "/v1" and mounts["/models/lora"]["readOnly"], mounts
 env = {e["name"]: e.get("value") for e in c.get("env", [])}
 assert env[env_base] == "/models/base" and env[env_lora] == "/models/lora", env
-assert pod["metadata"]["annotations"]["modelhub.scclabs.dev/injected"] == "true"
+assert pod["metadata"]["annotations"]["modeldock.scclabs.dev/injected"] == "true"
 ' "${POD}" "${CLAIM}" "${BASE}" "${LORA}" "${ENV_BASE}" "${ENV_LORA}"
 check "reads ${BASE}/v1" jp base-v1 -n "${T1}" exec m-pod -- sh -c "cat \$${ENV_BASE}/version.txt"
 check "reads ${LORA}/v1" jp lora-v1 -n "${T1}" exec m-pod -- cat /models/lora/version.txt
@@ -340,7 +340,7 @@ mount_pod "${T1}" pool-pod '[{"pool":"*","mountPath":"/models"}]' | kubectl appl
 eventually "pool pod is Ready" pod_ready "${T1}" pool-pod
 check "sees ${BASE}/current" jp base-v1 -n "${T1}" exec pool-pod -- cat "/models/${POOL}/${BASE}/current/version.txt"
 check "sees ${BASE}/v2" jp base-v2 -n "${T1}" exec pool-pod -- cat "/models/${POOL}/${BASE}/v2/version.txt"
-check "MODELHUB_MODELS_DIR is /models" jp /models -n "${T1}" exec pool-pod -- sh -c 'echo $MODELHUB_MODELS_DIR'
+check "MODELDOCK_MODELS_DIR is /models" jp /models -n "${T1}" exec pool-pod -- sh -c 'echo $MODELDOCK_MODELS_DIR'
 check "cannot see staging/ or blobs/" \
   jp 0 -n "${T1}" exec pool-pod -- sh -c "ls -a /models/${POOL}/ | grep -c -e staging -e blobs -e outside || true"
 check "unpublished versions are absent" \
@@ -362,20 +362,20 @@ denied "LoRA on a different base version is refused" "requires base model" \
     "[{\"name\":\"${BASE}\",\"version\":\"v2\",\"mountPath\":\"/b\"},{\"name\":\"${LORA}\",\"mountPath\":\"/l\"}]")
 denied "system mountPath is refused" "/etc" \
   kubectl create --dry-run=server -f - < <(mount_pod "${T1}" deny "[{\"name\":\"${BASE}\",\"mountPath\":\"/etc\"}]")
-denied "malformed annotation is refused" "modelhub.scclabs.dev/mounts" \
+denied "malformed annotation is refused" "modeldock.scclabs.dev/mounts" \
   kubectl create --dry-run=server -f - < <(mount_pod "${T1}" deny '[{"name":1}]')
 
 log "Scenario 4: managed volumes are protected"
 kubectl -n "${T1}" create rolebinding tenant-edit --clusterrole=edit --serviceaccount="${T1}:default" >/dev/null
 TENANT=(--as="system:serviceaccount:${T1}:default")
-denied "tenant cannot delete the shadow PVC" "modelhub manages" \
+denied "tenant cannot delete the shadow PVC" "modeldock manages" \
   kubectl "${TENANT[@]}" -n "${T1}" delete pvc "${CLAIM}" --dry-run=server
-denied "tenant cannot squat a modelhub-pool-* name" "modelhub manages" \
+denied "tenant cannot squat a modeldock-pool-* name" "modeldock manages" \
   kubectl "${TENANT[@]}" -n "${T1}" create --dry-run=server -f - < <(cat <<YAML
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: modelhub-pool-squat
+  name: modeldock-pool-squat
 spec:
   accessModes: [ReadOnlyMany]
   resources: {requests: {storage: 1Gi}}
@@ -384,7 +384,7 @@ YAML
 kubectl -n "${T1}" delete pod m-pod pool-pod --wait=true >/dev/null
 OLD_UID="$(kubectl -n "${T1}" get pvc "${CLAIM}" -o jsonpath='{.metadata.uid}')"
 check "an exempt admin can delete the shadow PVC" \
-  kubectl --as=modelhub-e2e-admin --as-group=system:masters -n "${T1}" delete pvc "${CLAIM}" --wait=true
+  kubectl --as=modeldock-e2e-admin --as-group=system:masters -n "${T1}" delete pvc "${CLAIM}" --wait=true
 eventually "controller recreates the PVC and re-arms the Released PV" bash -c "
   uid=\$(kubectl -n ${T1} get pvc ${CLAIM} -o jsonpath='{.metadata.uid}') &&
   [ -n \"\$uid\" ] && [ \"\$uid\" != ${OLD_UID} ] &&

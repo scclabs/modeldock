@@ -25,7 +25,7 @@ import (
 	"path"
 	"strings"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
 )
 
 // MaxRequests bounds the size of one annotation.
@@ -41,25 +41,25 @@ var systemPaths = []string{
 }
 
 // Parse decodes and statically validates the annotation value.
-func Parse(raw string) ([]modelhubv1alpha1.MountRequest, error) {
+func Parse(raw string) ([]modeldockv1alpha1.MountRequest, error) {
 	if len(raw) > MaxAnnotationBytes {
-		return nil, fmt.Errorf("%s exceeds %d bytes", modelhubv1alpha1.AnnotationMounts, MaxAnnotationBytes)
+		return nil, fmt.Errorf("%s exceeds %d bytes", modeldockv1alpha1.AnnotationMounts, MaxAnnotationBytes)
 	}
 	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.DisallowUnknownFields()
-	var reqs []modelhubv1alpha1.MountRequest
+	var reqs []modeldockv1alpha1.MountRequest
 	if err := dec.Decode(&reqs); err != nil {
-		return nil, fmt.Errorf("%s must be a JSON array of mount requests: %w", modelhubv1alpha1.AnnotationMounts, err)
+		return nil, fmt.Errorf("%s must be a JSON array of mount requests: %w", modeldockv1alpha1.AnnotationMounts, err)
 	}
 	var trailing any
 	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("%s must contain a single JSON array without trailing data", modelhubv1alpha1.AnnotationMounts)
+		return nil, fmt.Errorf("%s must contain a single JSON array without trailing data", modeldockv1alpha1.AnnotationMounts)
 	}
 	if len(reqs) == 0 {
-		return nil, fmt.Errorf("%s is empty", modelhubv1alpha1.AnnotationMounts)
+		return nil, fmt.Errorf("%s is empty", modeldockv1alpha1.AnnotationMounts)
 	}
 	if len(reqs) > MaxRequests {
-		return nil, fmt.Errorf("%s has %d entries, at most %d are allowed", modelhubv1alpha1.AnnotationMounts, len(reqs), MaxRequests)
+		return nil, fmt.Errorf("%s has %d entries, at most %d are allowed", modeldockv1alpha1.AnnotationMounts, len(reqs), MaxRequests)
 	}
 	for i := range reqs {
 		if err := Validate(&reqs[i]); err != nil {
@@ -70,9 +70,9 @@ func Parse(raw string) ([]modelhubv1alpha1.MountRequest, error) {
 }
 
 // Validate checks one request and defaults its kind.
-func Validate(r *modelhubv1alpha1.MountRequest) error {
+func Validate(r *modeldockv1alpha1.MountRequest) error {
 	if r.Kind == "" {
-		r.Kind = modelhubv1alpha1.MountKindClusterModel
+		r.Kind = modeldockv1alpha1.MountKindClusterModel
 	}
 	switch {
 	case r.Name != "" && r.Pool != "":
@@ -82,19 +82,19 @@ func Validate(r *modelhubv1alpha1.MountRequest) error {
 	case r.Pool != "" && r.Version != "":
 		return errors.New("version cannot be combined with pool")
 	}
-	if r.Kind != modelhubv1alpha1.MountKindClusterModel && r.Kind != modelhubv1alpha1.MountKindModel {
-		return fmt.Errorf("kind %q is not supported; use %s or %s", r.Kind, modelhubv1alpha1.MountKindClusterModel, modelhubv1alpha1.MountKindModel)
+	if r.Kind != modeldockv1alpha1.MountKindClusterModel && r.Kind != modeldockv1alpha1.MountKindModel {
+		return fmt.Errorf("kind %q is not supported; use %s or %s", r.Kind, modeldockv1alpha1.MountKindClusterModel, modeldockv1alpha1.MountKindModel)
 	}
-	if r.Pool != "" && r.Kind == modelhubv1alpha1.MountKindModel {
+	if r.Pool != "" && r.Kind == modeldockv1alpha1.MountKindModel {
 		return errors.New("pool cannot be combined with kind Model")
 	}
 	if r.Name != "" && strings.ContainsAny(r.Name, "/\\\x00") {
 		return fmt.Errorf("name %q contains a forbidden character", r.Name)
 	}
-	if r.Pool != "" && r.Pool != modelhubv1alpha1.PoolWildcard && strings.ContainsAny(r.Pool, "/\\\x00") {
+	if r.Pool != "" && r.Pool != modeldockv1alpha1.PoolWildcard && strings.ContainsAny(r.Pool, "/\\\x00") {
 		return fmt.Errorf("pool %q contains a forbidden character", r.Pool)
 	}
-	if r.Version == modelhubv1alpha1.ReservedVersionCurrent {
+	if r.Version == modeldockv1alpha1.ReservedVersionCurrent {
 		return fmt.Errorf("version %q is reserved; pin an explicit version", r.Version)
 	}
 	if r.Version != "" && (strings.ContainsAny(r.Version, "/\\\x00") || r.Version == "." || r.Version == "..") {

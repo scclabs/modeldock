@@ -1,9 +1,9 @@
-# Default values for modelhub.
+# Default values for modeldock.
 
 replicaCount: 2
 
 image:
-  repository: ghcr.io/scclabs/modelhub
+  repository: ghcr.io/scclabs/modeldock
   pullPolicy: IfNotPresent
   # Defaults to the chart appVersion.
   tag: ""
@@ -41,7 +41,7 @@ systemExcludedNamespaces:
 
 admissionPolicy:
   # Deploys a ValidatingAdmissionPolicy that protects managed PVs/PVCs and
-  # reserves the modelhub-pool-* PVC names (Kubernetes >= 1.30).
+  # reserves the modeldock-pool-* PVC names (Kubernetes >= 1.30).
   enabled: true
   # Groups that may still update or delete managed volumes, e.g. for repair.
   # The controller and kube-system service accounts are always allowed.
@@ -60,7 +60,7 @@ rbac:
 syncNamespace: ""
 
 metrics:
-  # Serves controller-runtime and modelhub_* metrics over HTTPS on :8443 with authn/authz.
+  # Serves controller-runtime and modeldock_* metrics over HTTPS on :8443 with authn/authz.
   enabled: false
   port: 8443
   serviceMonitor:

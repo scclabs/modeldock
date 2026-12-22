@@ -26,8 +26,8 @@ import (
 
 const (
 	// ClaimPrefix prefixes shadow PVC names and pod volume names.
-	ClaimPrefix = "modelhub-pool-"
-	pvPrefix    = "pv-modelhub-"
+	ClaimPrefix = "modeldock-pool-"
+	pvPrefix    = "pv-modeldock-"
 	// maxSubdomain is the DNS-1123 subdomain limit for PV names.
 	maxSubdomain = 253
 	hashLen      = 8
@@ -39,7 +39,7 @@ func ClaimName(pool string) string {
 }
 
 // VolumeName is the pod volume name used for a pool. Pool names are at most
-// 49 characters, so the result is a valid DNS label.
+// 48 characters, so the result is a valid DNS label.
 func VolumeName(pool string) string {
 	return ClaimPrefix + pool
 }
@@ -84,14 +84,14 @@ func ModelEnvPrefix(model string) string {
 
 // PoolEnv is the variable pointing at a pool mount.
 func PoolEnv(pool string) string {
-	return "MODELHUB_POOL_" + envToken(pool) + "_DIR"
+	return "MODELDOCK_POOL_" + envToken(pool) + "_DIR"
 }
 
 // WarmupNodeLabelKey returns the deterministic node label key for a warmed ClusterModel version.
 func WarmupNodeLabelKey(model, version string) string {
 	sum := sha256.Sum256([]byte(model + "/" + version))
-	return "modelhub.scclabs.dev/warmed-" + hex.EncodeToString(sum[:])[:12]
+	return "modeldock.scclabs.dev/warmed-" + hex.EncodeToString(sum[:])[:12]
 }
 
 // ModelsRootEnv points at the parent directory of a wildcard pool mount.
-const ModelsRootEnv = "MODELHUB_MODELS_DIR"
+const ModelsRootEnv = "MODELDOCK_MODELS_DIR"

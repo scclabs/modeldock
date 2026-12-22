@@ -24,7 +24,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
 )
 
 // Excluded is a set of namespaces that are never selected.
@@ -49,7 +49,7 @@ func (e Excluded) Has(name string) bool {
 
 // PoolSelector parses the namespace selector of a pool. A nil selector
 // selects nothing.
-func PoolSelector(pool *modelhubv1alpha1.ClusterModelPool) (labels.Selector, error) {
+func PoolSelector(pool *modeldockv1alpha1.ClusterModelPool) (labels.Selector, error) {
 	if pool.Spec.NamespaceSelector == nil {
 		return labels.Nothing(), nil
 	}
@@ -62,9 +62,9 @@ func PoolSelector(pool *modelhubv1alpha1.ClusterModelPool) (labels.Selector, err
 
 // Selects reports whether a pool should be projected into ns.
 // Terminating namespaces are never selected.
-func Selects(pool *modelhubv1alpha1.ClusterModelPool, ns *corev1.Namespace, excluded Excluded) (bool, error) {
+func Selects(pool *modeldockv1alpha1.ClusterModelPool, ns *corev1.Namespace, excluded Excluded) (bool, error) {
 	purpose := pool.EffectivePurpose()
-	if purpose != modelhubv1alpha1.PoolPurposePublic && purpose != modelhubv1alpha1.PoolPurposeTenantManaged {
+	if purpose != modeldockv1alpha1.PoolPurposePublic && purpose != modeldockv1alpha1.PoolPurposeTenantManaged {
 		return false, nil
 	}
 	if excluded.Has(ns.Name) || ns.DeletionTimestamp != nil {
@@ -91,9 +91,9 @@ func Selects(pool *modelhubv1alpha1.ClusterModelPool, ns *corev1.Namespace, excl
 
 // SelectsWithSelector reports whether a pool with a pre-parsed
 // selector should be projected into ns. Terminating namespaces are never selected.
-func SelectsWithSelector(pool *modelhubv1alpha1.ClusterModelPool, ns *corev1.Namespace, excluded Excluded, sel labels.Selector) bool {
+func SelectsWithSelector(pool *modeldockv1alpha1.ClusterModelPool, ns *corev1.Namespace, excluded Excluded, sel labels.Selector) bool {
 	purpose := pool.EffectivePurpose()
-	if purpose != modelhubv1alpha1.PoolPurposePublic && purpose != modelhubv1alpha1.PoolPurposeTenantManaged {
+	if purpose != modeldockv1alpha1.PoolPurposePublic && purpose != modeldockv1alpha1.PoolPurposeTenantManaged {
 		return false
 	}
 	if excluded.Has(ns.Name) || ns.DeletionTimestamp != nil {

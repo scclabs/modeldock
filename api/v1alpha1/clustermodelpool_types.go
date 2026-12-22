@@ -36,10 +36,10 @@ const (
 
 // DefaultStorageClassName isolates shadow volumes from dynamic provisioners.
 // No StorageClass object with this name needs to exist.
-const DefaultStorageClassName = "modelhub-static"
+const DefaultStorageClassName = "modeldock-static"
 
 // DefaultVolumeHandleTemplate renders a per-namespace CSI volume handle.
-const DefaultVolumeHandleTemplate = "modelhub-{pool}-{namespace}"
+const DefaultVolumeHandleTemplate = "modeldock-{pool}-{namespace}"
 
 // ClusterModelPoolSpec defines a shared read-only storage root that is
 // projected into tenant namespaces as one shadow PV/PVC pair per namespace.
@@ -69,7 +69,7 @@ type ClusterModelPoolSpec struct {
 
 	// storageClassName written to the shadow PV and PVC. It only needs to keep
 	// default dynamic provisioners away; the StorageClass need not exist.
-	// +kubebuilder:default=modelhub-static
+	// +kubebuilder:default=modeldock-static
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="storageClassName is immutable"
 	// +optional
 	StorageClassName *string `json:"storageClassName,omitempty"`
@@ -116,7 +116,7 @@ type CSIPoolSource struct {
 	// volumeHandleTemplate renders the PV volumeHandle. It supports {pool} and
 	// {namespace} and must contain {namespace} so every namespace gets a
 	// unique handle (kubelet keys global mounts by handle).
-	// +kubebuilder:default="modelhub-{pool}-{namespace}"
+	// +kubebuilder:default="modeldock-{pool}-{namespace}"
 	// +kubebuilder:validation:MaxLength=128
 	// +kubebuilder:validation:XValidation:rule="self.contains('{namespace}')",message="volumeHandleTemplate must contain {namespace}"
 	// +optional
@@ -190,7 +190,7 @@ type ClusterModelPoolStatus struct {
 // +kubebuilder:printcolumn:name="Projected",type=integer,JSONPath=`.status.projectedNamespaces`
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
-// +kubebuilder:validation:XValidation:rule="self.metadata.name.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 49",message="pool name must be a DNS label of at most 49 characters"
+// +kubebuilder:validation:XValidation:rule="self.metadata.name.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 48",message="pool name must be a DNS label of at most 48 characters"
 
 // ClusterModelPool declares a shared read-only storage root for models.
 type ClusterModelPool struct {
@@ -214,7 +214,7 @@ func (p *ClusterModelPool) EffectivePurpose() PoolPurpose {
 	return p.Spec.Purpose
 }
 
-// EffectiveStorageClassName returns the storage class, defaulting to modelhub-static.
+// EffectiveStorageClassName returns the storage class, defaulting to modeldock-static.
 func (p *ClusterModelPool) EffectiveStorageClassName() string {
 	if p.Spec.StorageClassName == nil {
 		return DefaultStorageClassName

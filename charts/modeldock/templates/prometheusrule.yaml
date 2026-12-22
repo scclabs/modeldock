@@ -2,39 +2,39 @@
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
-  name: {{ include "modelhub.fullname" . }}
+  name: {{ include "modeldock.fullname" . }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
     {{- with .Values.metrics.prometheusRule.additionalLabels }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
 spec:
   groups:
-    - name: modelhub.rules
+    - name: modeldock.rules
       rules:
-        - alert: ModelhubPoolDegraded
-          expr: modelhub_pool_ready == 0 or modelhub_pool_failed_namespaces > 0
+        - alert: ModeldockPoolDegraded
+          expr: modeldock_pool_ready == 0 or modeldock_pool_failed_namespaces > 0
           for: 5m
           labels:
             severity: warning
           annotations:
             summary: "ClusterModelPool {{`{{ $labels.pool }}`}} is degraded"
             description: "ClusterModelPool {{`{{ $labels.pool }}`}} has Ready=0 or failed shadow namespace projections for over 5 minutes."
-        - alert: ModelhubWebhookHighDenialRate
-          expr: sum(rate(modelhub_webhook_requests_total{result="denied"}[5m])) / clamp_min(sum(rate(modelhub_webhook_requests_total[5m])), 1) > 0.2
+        - alert: ModeldockWebhookHighDenialRate
+          expr: sum(rate(modeldock_webhook_requests_total{result="denied"}[5m])) / clamp_min(sum(rate(modeldock_webhook_requests_total[5m])), 1) > 0.2
           for: 5m
           labels:
             severity: warning
           annotations:
-            summary: "High modelhub admission webhook denial rate"
-            description: "More than 20% of modelhub admission webhook requests have been denied over the last 5 minutes."
-        - alert: ModelhubWebhookCertExpiringSoon
-          expr: (modelhub_cert_expiry_timestamp_seconds - time()) < 604800
+            summary: "High modeldock admission webhook denial rate"
+            description: "More than 20% of modeldock admission webhook requests have been denied over the last 5 minutes."
+        - alert: ModeldockWebhookCertExpiringSoon
+          expr: (modeldock_cert_expiry_timestamp_seconds - time()) < 604800
           for: 10m
           labels:
             severity: critical
           annotations:
-            summary: "modelhub webhook TLS certificate expires in less than 7 days"
+            summary: "modeldock webhook TLS certificate expires in less than 7 days"
             description: "Webhook certificate secret {{`{{ $labels.secret }}`}} is expiring soon; check cert-controller or cert-manager."
 {{- end }}

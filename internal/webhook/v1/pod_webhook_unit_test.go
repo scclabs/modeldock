@@ -27,7 +27,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
 )
 
 func TestPodMutatorRejectsForgedAnnotationsWithoutMountsAnnotation(t *testing.T) {
@@ -37,7 +37,7 @@ func TestPodMutatorRejectsForgedAnnotationsWithoutMountsAnnotation(t *testing.T)
 	}
 	m := &PodMutator{Decoder: admission.NewDecoder(s)}
 
-	for _, key := range []string{modelhubv1alpha1.AnnotationInjected, modelhubv1alpha1.AnnotationResolved} {
+	for _, key := range []string{modeldockv1alpha1.AnnotationInjected, modeldockv1alpha1.AnnotationResolved} {
 		pod := &corev1.Pod{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:        "forged",

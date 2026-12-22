@@ -1,8 +1,8 @@
 # A public base model. Its files live at <pool root>/qwen3-32b-instruct/<version>.
-# Register versions as Preparing (or let `modelhub-publish publish --register`
-# add them); modelhub-publish fills digest, size and servingProfile and marks
+# Register versions as Preparing (or let `modeldock-publish publish --register`
+# add them); modeldock-publish fills digest, size and servingProfile and marks
 # them Ready after the directory is published.
-apiVersion: modelhub.scclabs.dev/v1alpha1
+apiVersion: modeldock.scclabs.dev/v1alpha1
 kind: ClusterModel
 metadata:
   name: qwen3-32b-instruct

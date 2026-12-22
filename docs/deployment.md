@@ -9,8 +9,8 @@
 ## Helm 安装
 
 ```bash
-helm install modelhub oci://ghcr.io/scclabs/charts/modelhub \
-  --namespace modelhub-system --create-namespace
+helm install modeldock oci://ghcr.io/scclabs/charts/modeldock \
+  --namespace modeldock-system --create-namespace
 ```
 
 Chart 安装五个 CRD、管理器 Deployment（默认 2 副本 + `--leader-elect`）、Service、Mutating/Validating Webhook 配置、Webhook 证书、`ValidatingAdmissionPolicy`、RBAC（manager / model-viewer / admin）与可选 PDB。默认由内置 cert-controller 生成、轮转自签证书并注入 `caBundle`；设置 `webhook.certManager.enabled=true` 改用 cert-manager。
@@ -18,17 +18,17 @@ Chart 安装五个 CRD、管理器 Deployment（默认 2 副本 + `--leader-elec
 验证安装：
 
 ```bash
-kubectl -n modelhub-system get deploy modelhub
+kubectl -n modeldock-system get deploy modeldock
 kubectl get cmpool,cmodel
-kubectl -n modelhub-system logs deploy/modelhub | tail
+kubectl -n modeldock-system logs deploy/modeldock | tail
 ```
 
-## 部署参数（`charts/modelhub/values.yaml`）
+## 部署参数（`charts/modeldock/values.yaml`）
 
 | 参数 | 默认值 | 说明 |
 |---|---|---|
 | `replicaCount` | `2` | 管理器副本数；所有副本都服务 Webhook，各自持有证书 |
-| `image.repository` / `image.tag` / `image.pullPolicy` | `ghcr.io/scclabs/modelhub` / Chart `appVersion` / `IfNotPresent` | 同一镜像包含 `/manager` 与 `/modelhub-publish` |
+| `image.repository` / `image.tag` / `image.pullPolicy` | `ghcr.io/scclabs/modeldock` / Chart `appVersion` / `IfNotPresent` | 同一镜像包含 `/manager` 与 `/modeldock-publish` |
 | `crds.install` | `true` | 是否随 Chart 安装 CRD |
 | `crds.keep` | `true` | 给 CRD 加 `helm.sh/resource-policy: keep`，卸载不会删除池与模型 |
 | `webhook.port` / `webhook.timeoutSeconds` | `9443` / `5` | Webhook 端口与超时 |
@@ -50,51 +50,51 @@ kubectl -n modelhub-system logs deploy/modelhub | tail
 
 | 参数 | 默认值 | 说明 |
 |---|---|---|
-| `--leader-elect` | `false`（Chart 开启） | Lease 名 `modelhub.scclabs.dev` |
+| `--leader-elect` | `false`（Chart 开启） | Lease 名 `modeldock.scclabs.dev` |
 | `--health-probe-bind-address` | `:8081` | `/healthz`、`/readyz`（证书未就绪时 readyz 失败） |
 | `--metrics-bind-address` / `--metrics-secure` / `--enable-http2` | `0` / `true` / `false` | 指标与 HTTP/2 |
 | `--webhook-port` / `--webhook-cert-path` | `9443` / `/tmp/k8s-webhook-server/serving-certs` | Webhook 监听 |
 | `--excluded-namespaces` | `kube-system,kube-public,kube-node-lease` | 逗号分隔的排除列表 |
 | `--cert-rotation` | `true` | 关闭时需由 cert-manager 提供证书；开启时要求 `POD_NAMESPACE` |
-| `--cert-secret` / `--cert-service-name` | `modelhub-webhook-cert` / `modelhub-webhook` | Chart 会传入实际名称 |
-| `--mutating-webhook-configuration` / `--validating-webhook-configuration` | `modelhub-mutating` / `modelhub-validating` | 需要注入 `caBundle` 的配置名 |
+| `--cert-secret` / `--cert-service-name` | `modeldock-webhook-cert` / `modeldock-webhook` | Chart 会传入实际名称 |
+| `--mutating-webhook-configuration` / `--validating-webhook-configuration` | `modeldock-mutating` / `modeldock-validating` | 需要注入 `caBundle` 的配置名 |
 | `--kube-api-qps` / `--kube-api-burst` | `100` / `200` | Kubernetes API 客户端速率限制 |
 | `--pool-concurrency` / `--model-concurrency` | `2` / `4` | `ClusterModelPool` 与 `ClusterModel`/`Model` 控制器最大并发 reconcile 数 |
-| `--publish-image` | `MODELHUB_PUBLISH_IMAGE` | `ModelSyncJob` 与 `ModelWarmup` 默认使用的发布镜像 |
+| `--publish-image` | `MODELDOCK_PUBLISH_IMAGE` | `ModelSyncJob` 与 `ModelWarmup` 默认使用的发布镜像 |
 | `--sync-namespace` | `POD_NAMESPACE` | 允许运行 `ModelSyncJob` 的命名空间 |
 | `--max-concurrent-syncs-per-pool` | `2` | 单个池同时运行的 `ModelSyncJob` 最大并发数 |
 | `--zap-log-level` | `info` | 日志级别 |
 
 环境变量 `ENABLE_WEBHOOKS=false` 可关闭全部 Webhook（`make run` 使用），此时只能直接挂载 Shadow PVC。
 
-## `modelhub-publish` CLI
+## `modeldock-publish` CLI
 
 ```text
-modelhub-publish download    (--out DIR | --root DIR --model NAME --version V)
+modeldock-publish download    (--out DIR | --root DIR --model NAME --version V)
                              [--provider HuggingFace|ModelScope|S3|OCI] [--repo-id ORG/REPO]
                              [--bucket BUCKET --prefix PREFIX --region REGION]
                              [--revision REV] [--endpoint URL] [--include GLOBS] [--exclude GLOBS] [--concurrency N]
-modelhub-publish inspect     --dir DIR [--artifact-type T] [--allow-unsafe-formats] [--digest=false]
-modelhub-publish publish     --root DIR --model NAME --version V [--register] [--set-default]
+modeldock-publish inspect     --dir DIR [--artifact-type T] [--allow-unsafe-formats] [--digest=false]
+modeldock-publish publish     --root DIR --model NAME --version V [--register] [--set-default]
                              [--dedup] [--allow-unsafe-formats] [--include-training-states]
-modelhub-publish set-default --root DIR --model NAME --version V
-modelhub-publish deprecate   --model NAME --version V
-modelhub-publish gc          --root DIR [--dry-run=true] [--staging-ttl 24h] [--blob-grace 1h] [--prune-unregistered] [--namespace NS]
-modelhub-publish verify      --root DIR [--model NAME] [--version V] [--pool POOL] [--concurrency N]
-modelhub-publish promote     --from-root DIR --to-root DIR --namespace NS --model NAME --version V --to-pool POOL
+modeldock-publish set-default --root DIR --model NAME --version V
+modeldock-publish deprecate   --model NAME --version V
+modeldock-publish gc          --root DIR [--dry-run=true] [--staging-ttl 24h] [--blob-grace 1h] [--prune-unregistered] [--namespace NS]
+modeldock-publish verify      --root DIR [--model NAME] [--version V] [--pool POOL] [--concurrency N]
+modeldock-publish promote     --from-root DIR --to-root DIR --namespace NS --model NAME --version V --to-pool POOL
                              [--to-model NAME] [--to-version V] [--set-default] [--dedup]
-modelhub-publish export      --out DIR [--pool POOL] [--model NAME]
-modelhub-publish warmup      --dir DIR [--concurrency N]
+modeldock-publish export      --out DIR [--pool POOL] [--model NAME]
+modeldock-publish warmup      --dir DIR [--concurrency N]
 ```
 
-## `kubectl-modelhub` 运维插件
+## `kubectl-modeldock` 运维插件
 
 ```text
-kubectl modelhub list          [--pool POOL] [--category CAT] [--ready-only] [-n NS]
-kubectl modelhub describe      <model>[:version] [-n NS]
-kubectl modelhub usage         <model>[:version] [-n NS]
-kubectl modelhub mount-snippet <model>[:version] [--mount-path /models/base] [--lora NAME[:V]] [--inject-serving-env]
-kubectl modelhub doctor        [pool]
+kubectl modeldock list          [--pool POOL] [--category CAT] [--ready-only] [-n NS]
+kubectl modeldock describe      <model>[:version] [-n NS]
+kubectl modeldock usage         <model>[:version] [-n NS]
+kubectl modeldock mount-snippet <model>[:version] [--mount-path /models/base] [--lora NAME[:V]] [--inject-serving-env]
+kubectl modeldock doctor        [pool]
 ```
 
 - `--root` 是包含 `staging/`、`published/`、`blobs/` 的池根目录，必须在运行处可写；集群访问使用 `KUBECONFIG` 或 Pod 内 ServiceAccount，需要 chart 中 `<release>-admin` 的权限。`--skip-api` 只操作文件系统。

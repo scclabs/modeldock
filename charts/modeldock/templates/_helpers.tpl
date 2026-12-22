@@ -1,10 +1,10 @@
 {{/* Chart name, overridable via nameOverride. */}}
-{{- define "modelhub.name" -}}
+{{- define "modeldock.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
 {{/* Release-scoped name. */}}
-{{- define "modelhub.fullname" -}}
+{{- define "modeldock.fullname" -}}
 {{- if .Values.fullnameOverride }}
 {{- .Values.fullnameOverride | trunc 40 | trimSuffix "-" }}
 {{- else }}
@@ -17,43 +17,43 @@
 {{- end }}
 {{- end }}
 
-{{- define "modelhub.chart" -}}
+{{- define "modeldock.chart" -}}
 {{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
-{{- define "modelhub.labels" -}}
-helm.sh/chart: {{ include "modelhub.chart" . }}
-{{ include "modelhub.selectorLabels" . }}
+{{- define "modeldock.labels" -}}
+helm.sh/chart: {{ include "modeldock.chart" . }}
+{{ include "modeldock.selectorLabels" . }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
-app.kubernetes.io/part-of: modelhub
+app.kubernetes.io/part-of: modeldock
 {{- end }}
 
-{{- define "modelhub.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "modelhub.name" . }}
+{{- define "modeldock.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "modeldock.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
-{{- define "modelhub.serviceAccountName" -}}
+{{- define "modeldock.serviceAccountName" -}}
 {{- if .Values.serviceAccount.create }}
-{{- default (include "modelhub.fullname" .) .Values.serviceAccount.name }}
+{{- default (include "modeldock.fullname" .) .Values.serviceAccount.name }}
 {{- else }}
 {{- default "default" .Values.serviceAccount.name }}
 {{- end }}
 {{- end }}
 
-{{- define "modelhub.image" -}}
+{{- define "modeldock.image" -}}
 {{- printf "%s:%s" .Values.image.repository (default .Chart.AppVersion .Values.image.tag) }}
 {{- end }}
 
 {{/* Object names shared by the deployment flags and the manifests. */}}
-{{- define "modelhub.webhookService" -}}{{ include "modelhub.fullname" . }}-webhook{{- end }}
-{{- define "modelhub.certSecret" -}}{{ include "modelhub.fullname" . }}-webhook-cert{{- end }}
-{{- define "modelhub.mutatingName" -}}{{ include "modelhub.fullname" . }}-mutating{{- end }}
-{{- define "modelhub.validatingName" -}}{{ include "modelhub.fullname" . }}-validating{{- end }}
+{{- define "modeldock.webhookService" -}}{{ include "modeldock.fullname" . }}-webhook{{- end }}
+{{- define "modeldock.certSecret" -}}{{ include "modeldock.fullname" . }}-webhook-cert{{- end }}
+{{- define "modeldock.mutatingName" -}}{{ include "modeldock.fullname" . }}-mutating{{- end }}
+{{- define "modeldock.validatingName" -}}{{ include "modeldock.fullname" . }}-validating{{- end }}
 
 {{/* Excluded namespaces: the configured list plus the release namespace. */}}
-{{- define "modelhub.excludedNamespaces" -}}
+{{- define "modeldock.excludedNamespaces" -}}
 {{- $list := .Values.systemExcludedNamespaces | default list -}}
 {{- if not (has .Release.Namespace $list) -}}
 {{- $list = append $list .Release.Namespace -}}
@@ -61,14 +61,14 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- toJson $list -}}
 {{- end }}
 
-{{- define "modelhub.serviceAccountUser" -}}
-system:serviceaccount:{{ .Release.Namespace }}:{{ include "modelhub.serviceAccountName" . }}
+{{- define "modeldock.serviceAccountUser" -}}
+system:serviceaccount:{{ .Release.Namespace }}:{{ include "modeldock.serviceAccountName" . }}
 {{- end }}
 
 {{/* cert-manager CA injection annotation. */}}
-{{- define "modelhub.caInjection" -}}
+{{- define "modeldock.caInjection" -}}
 {{- if .Values.webhook.certManager.enabled }}
 annotations:
-  cert-manager.io/inject-ca-from: {{ .Release.Namespace }}/{{ include "modelhub.fullname" . }}-webhook
+  cert-manager.io/inject-ca-from: {{ .Release.Namespace }}/{{ include "modeldock.fullname" . }}-webhook
 {{- end }}
 {{- end }}

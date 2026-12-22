@@ -96,7 +96,7 @@ type ModelAccessPolicy struct {
 	NamespaceSelector *metav1.LabelSelector `json:"namespaceSelector,omitempty"`
 
 	// requireLicenseAcceptance requires pods to carry annotation
-	// modelhub.scclabs.dev/accept-license set to "true" or containing this model name.
+	// modeldock.scclabs.dev/accept-license set to "true" or containing this model name.
 	// +optional
 	RequireLicenseAcceptance bool `json:"requireLicenseAcceptance,omitempty"`
 }

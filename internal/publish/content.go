@@ -31,8 +31,8 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
-	"github.com/scclabs/modelhub/internal/modelmeta"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
+	"github.com/scclabs/modeldock/internal/modelmeta"
 )
 
 var hashBufPool = sync.Pool{
@@ -194,7 +194,7 @@ func (l Layout) Dedup(dir string, m *Manifest) (*DedupResult, error) {
 		if os.SameFile(si, bi) {
 			continue
 		}
-		tmp := src + ".modelhub-link"
+		tmp := src + ".modeldock-link"
 		_ = os.Remove(tmp)
 		if err := os.Link(blob, tmp); err != nil {
 			if linkUnsupported(err) {
@@ -218,15 +218,15 @@ func linkUnsupported(err error) bool {
 		errors.Is(err, syscall.ENOTSUP) || errors.Is(err, syscall.EMLINK)
 }
 
-// VersionMetadata is what modelhub-publish records on a ClusterModel version.
+// VersionMetadata is what modeldock-publish records on a ClusterModel version.
 type VersionMetadata struct {
 	Digest              string
 	Bytes               int64
 	FileCount           int64
 	ShardCount          int32
 	UnsafeSerialization bool
-	ServingProfile      *modelhubv1alpha1.ServingProfile
-	LoRASpec            *modelhubv1alpha1.LoRASpec
+	ServingProfile      *modeldockv1alpha1.ServingProfile
+	LoRASpec            *modeldockv1alpha1.LoRASpec
 }
 
 // NewVersionMetadata combines an inspection and a manifest.
@@ -247,7 +247,7 @@ func NewVersionMetadata(insp *modelmeta.InspectionResult, m *Manifest) VersionMe
 
 // Apply writes the metadata into v. Hand-edited serving profile fields that
 // are already set win over detected ones.
-func (md VersionMetadata) Apply(v *modelhubv1alpha1.ModelVersion) {
+func (md VersionMetadata) Apply(v *modeldockv1alpha1.ModelVersion) {
 	if md.Digest != "" {
 		v.Digest = md.Digest
 	}
@@ -263,7 +263,7 @@ func (md VersionMetadata) Apply(v *modelhubv1alpha1.ModelVersion) {
 	}
 }
 
-func mergeServingProfile(manual, detected *modelhubv1alpha1.ServingProfile) *modelhubv1alpha1.ServingProfile {
+func mergeServingProfile(manual, detected *modeldockv1alpha1.ServingProfile) *modeldockv1alpha1.ServingProfile {
 	if detected == nil {
 		return manual
 	}

@@ -1,14 +1,14 @@
 {{- if .Values.admissionPolicy.enabled }}
 # Protects the shadow volumes the controller owns:
-#   - CREATE of PVCs named modelhub-pool-*, PVs named pv-modelhub-*, or any PV/PVC labelled modelhub.scclabs.dev/managed=true
-#   - UPDATE/DELETE of PVs and PVCs labelled modelhub.scclabs.dev/managed=true
+#   - CREATE of PVCs named modeldock-pool-*, PVs named pv-modeldock-*, or any PV/PVC labelled modeldock.scclabs.dev/managed=true
+#   - UPDATE/DELETE of PVs and PVCs labelled modeldock.scclabs.dev/managed=true
 # Only the controller, kube-system controllers and exempt groups may do either.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
-  name: {{ include "modelhub.fullname" . }}-protect-volumes
+  name: {{ include "modeldock.fullname" . }}-protect-volumes
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
 spec:
   failurePolicy: Fail
   matchConstraints:
@@ -22,21 +22,21 @@ spec:
       expression: >-
         request.operation == 'CREATE'
         ? ((request.resource.resource == 'persistentvolumeclaims' &&
-            has(object.metadata.name) && object.metadata.name.startsWith('modelhub-pool-')) ||
+            has(object.metadata.name) && object.metadata.name.startsWith('modeldock-pool-')) ||
            (request.resource.resource == 'persistentvolumes' &&
-            has(object.metadata.name) && object.metadata.name.startsWith('pv-modelhub-')) ||
+            has(object.metadata.name) && object.metadata.name.startsWith('pv-modeldock-')) ||
            (has(object.metadata.labels) &&
-            'modelhub.scclabs.dev/managed' in object.metadata.labels &&
-            object.metadata.labels['modelhub.scclabs.dev/managed'] == 'true'))
+            'modeldock.scclabs.dev/managed' in object.metadata.labels &&
+            object.metadata.labels['modeldock.scclabs.dev/managed'] == 'true'))
         : (has(oldObject.metadata.labels) &&
-           'modelhub.scclabs.dev/managed' in oldObject.metadata.labels &&
-           oldObject.metadata.labels['modelhub.scclabs.dev/managed'] == 'true')
+           'modeldock.scclabs.dev/managed' in oldObject.metadata.labels &&
+           oldObject.metadata.labels['modeldock.scclabs.dev/managed'] == 'true')
   variables:
     - name: user
       expression: request.userInfo.username
     - name: allowed
       expression: >-
-        variables.user == {{ include "modelhub.serviceAccountUser" . | quote }} ||
+        variables.user == {{ include "modeldock.serviceAccountUser" . | quote }} ||
         variables.user.startsWith('system:serviceaccount:kube-system:') ||
         variables.user == 'system:kube-controller-manager' ||
         (has(request.userInfo.groups) &&
@@ -44,28 +44,28 @@ spec:
   validations:
     - expression: variables.allowed
       messageExpression: >-
-        'modelhub manages this ' + request.resource.resource +
-        '; only the modelhub controller may ' + request.operation.lowerAscii() + ' it'
+        'modeldock manages this ' + request.resource.resource +
+        '; only the modeldock controller may ' + request.operation.lowerAscii() + ' it'
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata:
-  name: {{ include "modelhub.fullname" . }}-protect-volumes
+  name: {{ include "modeldock.fullname" . }}-protect-volumes
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
 spec:
-  policyName: {{ include "modelhub.fullname" . }}-protect-volumes
+  policyName: {{ include "modeldock.fullname" . }}-protect-volumes
   validationActions: [Deny]
 ---
-# Ensures every Pod referencing a shadow PVC (modelhub-pool-*) sets readOnly=true
+# Ensures every Pod referencing a shadow PVC (modeldock-pool-*) sets readOnly=true
 # on both the volume source and all volumeMounts referencing it.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
-  name: {{ include "modelhub.fullname" . }}-protect-pod-mounts
+  name: {{ include "modeldock.fullname" . }}-protect-pod-mounts
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
 spec:
   failurePolicy: Fail
   matchConstraints:
@@ -79,35 +79,35 @@ spec:
         operations: [UPDATE]
         resources: [pods/ephemeralcontainers]
   matchConditions:
-    - name: has-modelhub-pool-pvc
+    - name: has-modeldock-pool-pvc
       expression: >-
         has(object.spec.volumes) &&
-        object.spec.volumes.exists(v, has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName.startsWith('modelhub-pool-'))
+        object.spec.volumes.exists(v, has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName.startsWith('modeldock-pool-'))
   variables:
     - name: roVols
       expression: >-
-        object.spec.volumes.filter(v, has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName.startsWith('modelhub-pool-'))
+        object.spec.volumes.filter(v, has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName.startsWith('modeldock-pool-'))
     - name: roVolNames
       expression: "variables.roVols.map(v, v.name)"
   validations:
     - expression: >-
         variables.roVols.all(v, has(v.persistentVolumeClaim.readOnly) && v.persistentVolumeClaim.readOnly == true)
-      message: "modelhub shadow PVCs (modelhub-pool-*) must set volume.persistentVolumeClaim.readOnly=true"
+      message: "modeldock shadow PVCs (modeldock-pool-*) must set volume.persistentVolumeClaim.readOnly=true"
       reason: Forbidden
     - expression: >-
         object.spec.containers.all(c, !has(c.volumeMounts) || c.volumeMounts.all(m, !(m.name in variables.roVolNames) || (has(m.readOnly) && m.readOnly == true))) &&
         (!has(object.spec.initContainers) || object.spec.initContainers.all(c, !has(c.volumeMounts) || c.volumeMounts.all(m, !(m.name in variables.roVolNames) || (has(m.readOnly) && m.readOnly == true)))) &&
         (!has(object.spec.ephemeralContainers) || object.spec.ephemeralContainers.all(c, !has(c.volumeMounts) || c.volumeMounts.all(m, !(m.name in variables.roVolNames) || (has(m.readOnly) && m.readOnly == true))))
-      message: "volumeMounts referencing modelhub shadow PVCs (modelhub-pool-*) must set readOnly=true"
+      message: "volumeMounts referencing modeldock shadow PVCs (modeldock-pool-*) must set readOnly=true"
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata:
-  name: {{ include "modelhub.fullname" . }}-protect-pod-mounts
+  name: {{ include "modeldock.fullname" . }}-protect-pod-mounts
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
 spec:
-  policyName: {{ include "modelhub.fullname" . }}-protect-pod-mounts
+  policyName: {{ include "modeldock.fullname" . }}-protect-pod-mounts
   validationActions: [Deny]
 {{- end }}

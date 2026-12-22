@@ -28,7 +28,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
 )
 
 func TestUsageTrackerIncrementalAndZeroReset(t *testing.T) {
@@ -39,7 +39,7 @@ func TestUsageTrackerIncrementalAndZeroReset(t *testing.T) {
 			Namespace: "ws-a",
 			Name:      "pod-1",
 			Annotations: map[string]string{
-				modelhubv1alpha1.AnnotationResolved: `[{"kind":"ClusterModel","name":"qwen","version":"v1","pool":"pub","mountPath":"/m"}]`,
+				modeldockv1alpha1.AnnotationResolved: `[{"kind":"ClusterModel","name":"qwen","version":"v1","pool":"pub","mountPath":"/m"}]`,
 			},
 		},
 		Status: corev1.PodStatus{Phase: corev1.PodRunning},
@@ -51,7 +51,7 @@ func TestUsageTrackerIncrementalAndZeroReset(t *testing.T) {
 	if changed := ut.ObservePod(p1); len(changed) != 0 {
 		t.Fatalf("expected 0 changed on duplicate active observe, got %d", len(changed))
 	}
-	got := ut.Get(modelhubv1alpha1.MountKindClusterModel, "", "qwen")
+	got := ut.Get(modeldockv1alpha1.MountKindClusterModel, "", "qwen")
 	if len(got) != 1 || got[0].ActivePods != 1 {
 		t.Fatalf("expected ActivePods=1, got %+v", got)
 	}
@@ -60,7 +60,7 @@ func TestUsageTrackerIncrementalAndZeroReset(t *testing.T) {
 	if changed := ut.ObservePod(p1); len(changed) != 1 {
 		t.Fatalf("expected 1 changed model on completion, got %d", len(changed))
 	}
-	if got := ut.Get(modelhubv1alpha1.MountKindClusterModel, "", "qwen"); len(got) != 0 {
+	if got := ut.Get(modeldockv1alpha1.MountKindClusterModel, "", "qwen"); len(got) != 0 {
 		t.Fatalf("expected empty usage after pod exit, got %+v", got)
 	}
 }
@@ -108,37 +108,37 @@ func TestTransformNodeAndJob(t *testing.T) {
 func TestModelSyncJobSecurityAndPoolMismatch(t *testing.T) {
 	ctx := context.Background()
 	s := newTestScheme(t)
-	pool := &modelhubv1alpha1.ClusterModelPool{
+	pool := &modeldockv1alpha1.ClusterModelPool{
 		ObjectMeta: metav1.ObjectMeta{Name: "pub-a"},
-		Spec: modelhubv1alpha1.ClusterModelPoolSpec{
+		Spec: modeldockv1alpha1.ClusterModelPoolSpec{
 			Capacity:          resource.MustParse("10Gi"),
 			NamespaceSelector: &metav1.LabelSelector{},
-			Source: modelhubv1alpha1.PoolVolumeSource{
-				NFS: &modelhubv1alpha1.NFSPoolSource{Server: "10.0.0.1", Path: "/pub"},
+			Source: modeldockv1alpha1.PoolVolumeSource{
+				NFS: &modeldockv1alpha1.NFSPoolSource{Server: "10.0.0.1", Path: "/pub"},
 			},
 		},
 	}
-	existingCM := &modelhubv1alpha1.ClusterModel{
+	existingCM := &modeldockv1alpha1.ClusterModel{
 		ObjectMeta: metav1.ObjectMeta{Name: "m-other-pool"},
-		Spec: modelhubv1alpha1.ClusterModelSpec{
+		Spec: modeldockv1alpha1.ClusterModelSpec{
 			DisplayName: "Other",
 			PoolRef:     "pub-b",
-			Versions:    []modelhubv1alpha1.ModelVersion{{Version: "v1", State: modelhubv1alpha1.VersionStatePreparing}},
+			Versions:    []modeldockv1alpha1.ModelVersion{{Version: "v1", State: modeldockv1alpha1.VersionStatePreparing}},
 		},
 	}
-	sjForbiddenNS := &modelhubv1alpha1.ModelSyncJob{
+	sjForbiddenNS := &modeldockv1alpha1.ModelSyncJob{
 		ObjectMeta: metav1.ObjectMeta{Name: "sj-bad-ns", Namespace: "tenant-ns"},
-		Spec: modelhubv1alpha1.ModelSyncJobSpec{
+		Spec: modeldockv1alpha1.ModelSyncJobSpec{
 			PoolRef: "pub-a", ModelName: "m1", Version: "v1",
-			Source:         modelhubv1alpha1.SyncSourceSpec{Provider: modelhubv1alpha1.SyncProviderS3, Bucket: "b"},
+			Source:         modeldockv1alpha1.SyncSourceSpec{Provider: modeldockv1alpha1.SyncProviderS3, Bucket: "b"},
 			RWVolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: "p"}},
 		},
 	}
-	sjMismatch := &modelhubv1alpha1.ModelSyncJob{
-		ObjectMeta: metav1.ObjectMeta{Name: "sj-mismatch", Namespace: "modelhub-system"},
-		Spec: modelhubv1alpha1.ModelSyncJobSpec{
+	sjMismatch := &modeldockv1alpha1.ModelSyncJob{
+		ObjectMeta: metav1.ObjectMeta{Name: "sj-mismatch", Namespace: "modeldock-system"},
+		Spec: modeldockv1alpha1.ModelSyncJobSpec{
 			PoolRef: "pub-a", ModelName: "m-other-pool", Version: "v2",
-			Source:         modelhubv1alpha1.SyncSourceSpec{Provider: modelhubv1alpha1.SyncProviderS3, Bucket: "b"},
+			Source:         modeldockv1alpha1.SyncSourceSpec{Provider: modeldockv1alpha1.SyncProviderS3, Bucket: "b"},
 			RWVolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: "p"}},
 		},
 	}
@@ -147,29 +147,29 @@ func TestModelSyncJobSecurityAndPoolMismatch(t *testing.T) {
 		WithStatusSubresource(sjForbiddenNS, sjMismatch).
 		Build()
 
-	r := &ModelSyncJobReconciler{Client: cl, Scheme: s, SyncNamespace: "modelhub-system"}
+	r := &ModelSyncJobReconciler{Client: cl, Scheme: s, SyncNamespace: "modeldock-system"}
 	if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: "tenant-ns", Name: "sj-bad-ns"}}); err != nil {
 		t.Fatal(err)
 	}
-	gotBad := &modelhubv1alpha1.ModelSyncJob{}
+	gotBad := &modeldockv1alpha1.ModelSyncJob{}
 	_ = cl.Get(ctx, types.NamespacedName{Namespace: "tenant-ns", Name: "sj-bad-ns"}, gotBad)
-	if gotBad.Status.Phase != modelhubv1alpha1.SyncPhaseFailed {
+	if gotBad.Status.Phase != modeldockv1alpha1.SyncPhaseFailed {
 		t.Fatalf("expected Failed for forbidden namespace, got %s", gotBad.Status.Phase)
 	}
 
-	if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: "modelhub-system", Name: "sj-mismatch"}}); err != nil {
+	if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: "modeldock-system", Name: "sj-mismatch"}}); err != nil {
 		t.Fatal(err)
 	}
-	gotMis := &modelhubv1alpha1.ModelSyncJob{}
-	_ = cl.Get(ctx, types.NamespacedName{Namespace: "modelhub-system", Name: "sj-mismatch"}, gotMis)
-	if gotMis.Status.Phase != modelhubv1alpha1.SyncPhaseFailed {
+	gotMis := &modeldockv1alpha1.ModelSyncJob{}
+	_ = cl.Get(ctx, types.NamespacedName{Namespace: "modeldock-system", Name: "sj-mismatch"}, gotMis)
+	if gotMis.Status.Phase != modeldockv1alpha1.SyncPhaseFailed {
 		t.Fatalf("expected Failed for pool mismatch, got %s", gotMis.Status.Phase)
 	}
 }
 
 func BenchmarkWarmupIndexLookup(b *testing.B) {
 	idx := NewWarmupIndex()
-	idx.Set("qwen3-32b", "v1", "modelhub.scclabs.dev/warmed-abcdef123456")
+	idx.Set("qwen3-32b", "v1", "modeldock.scclabs.dev/warmed-abcdef123456")
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
@@ -183,7 +183,7 @@ func BenchmarkUsageTrackerGet(b *testing.B) {
 		ObjectMeta: metav1.ObjectMeta{
 			UID: "u1", Namespace: "ws", Name: "p1",
 			Annotations: map[string]string{
-				modelhubv1alpha1.AnnotationResolved: `[{"kind":"ClusterModel","name":"qwen3-32b","version":"v1","pool":"pub","mountPath":"/m"}]`,
+				modeldockv1alpha1.AnnotationResolved: `[{"kind":"ClusterModel","name":"qwen3-32b","version":"v1","pool":"pub","mountPath":"/m"}]`,
 			},
 		},
 		Status: corev1.PodStatus{Phase: corev1.PodRunning},
@@ -191,6 +191,6 @@ func BenchmarkUsageTrackerGet(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		_ = ut.Get(modelhubv1alpha1.MountKindClusterModel, "", "qwen3-32b")
+		_ = ut.Get(modeldockv1alpha1.MountKindClusterModel, "", "qwen3-32b")
 	}
 }

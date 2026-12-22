@@ -1,16 +1,16 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: {{ include "modelhub.fullname" . }}-manager
+  name: {{ include "modeldock.fullname" . }}-manager
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: {{ include "modelhub.fullname" . }}-manager
+  name: {{ include "modeldock.fullname" . }}-manager
 subjects:
   - kind: ServiceAccount
-    name: {{ include "modelhub.serviceAccountName" . }}
+    name: {{ include "modeldock.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
 ---
 {{- if or (not .Values.webhook.certManager.enabled) .Values.metrics.enabled }}
@@ -19,9 +19,9 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ include "modelhub.fullname" . }}-webhook-config
+  name: {{ include "modeldock.fullname" . }}-webhook-config
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
 rules:
   {{- if not .Values.webhook.certManager.enabled }}
   - apiGroups: [admissionregistration.k8s.io]
@@ -29,11 +29,11 @@ rules:
     verbs: [get, list, watch]
   - apiGroups: [admissionregistration.k8s.io]
     resources: [mutatingwebhookconfigurations]
-    resourceNames: [{{ include "modelhub.mutatingName" . }}]
+    resourceNames: [{{ include "modeldock.mutatingName" . }}]
     verbs: [update, patch]
   - apiGroups: [admissionregistration.k8s.io]
     resources: [validatingwebhookconfigurations]
-    resourceNames: [{{ include "modelhub.validatingName" . }}]
+    resourceNames: [{{ include "modeldock.validatingName" . }}]
     verbs: [update, patch]
   {{- end }}
   {{- if .Values.metrics.enabled }}
@@ -48,16 +48,16 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: {{ include "modelhub.fullname" . }}-webhook-config
+  name: {{ include "modeldock.fullname" . }}-webhook-config
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: {{ include "modelhub.fullname" . }}-webhook-config
+  name: {{ include "modeldock.fullname" . }}-webhook-config
 subjects:
   - kind: ServiceAccount
-    name: {{ include "modelhub.serviceAccountName" . }}
+    name: {{ include "modeldock.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
 {{- end }}
 {{- if .Values.metrics.enabled }}
@@ -65,9 +65,9 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ include "modelhub.fullname" . }}-metrics-reader
+  name: {{ include "modeldock.fullname" . }}-metrics-reader
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
 rules:
   - nonResourceURLs: [/metrics]
     verbs: [get]
@@ -77,10 +77,10 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: {{ include "modelhub.fullname" . }}-manager
+  name: {{ include "modeldock.fullname" . }}-manager
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
 rules:
   - apiGroups: [coordination.k8s.io]
     resources: [leases]
@@ -94,24 +94,24 @@ rules:
     verbs: [get, list, watch]
   - apiGroups: [""]
     resources: [secrets]
-    resourceNames: [{{ include "modelhub.certSecret" . }}]
+    resourceNames: [{{ include "modeldock.certSecret" . }}]
     verbs: [update, patch]
   {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: {{ include "modelhub.fullname" . }}-manager
+  name: {{ include "modeldock.fullname" . }}-manager
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: {{ include "modelhub.fullname" . }}-manager
+  name: {{ include "modeldock.fullname" . }}-manager
 subjects:
   - kind: ServiceAccount
-    name: {{ include "modelhub.serviceAccountName" . }}
+    name: {{ include "modeldock.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
 ---
 # Read-only access to the model catalog. Pools and models are cluster
@@ -119,14 +119,14 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ include "modelhub.fullname" . }}-model-viewer
+  name: {{ include "modeldock.fullname" . }}-model-viewer
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
     {{- with .Values.rbac.modelViewer.additionalLabels }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
 rules:
-  - apiGroups: [modelhub.scclabs.dev]
+  - apiGroups: [modeldock.scclabs.dev]
     resources: [clustermodelpools, clustermodels, models]
     verbs: [get, list, watch]
 {{- if .Values.rbac.modelViewer.bindAuthenticated }}
@@ -134,13 +134,13 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: {{ include "modelhub.fullname" . }}-model-viewer
+  name: {{ include "modeldock.fullname" . }}-model-viewer
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: {{ include "modelhub.fullname" . }}-model-viewer
+  name: {{ include "modeldock.fullname" . }}-model-viewer
 subjects:
   - apiGroup: rbac.authorization.k8s.io
     kind: Group
@@ -151,13 +151,13 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ include "modelhub.fullname" . }}-admin
+  name: {{ include "modeldock.fullname" . }}-admin
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
 rules:
-  - apiGroups: [modelhub.scclabs.dev]
+  - apiGroups: [modeldock.scclabs.dev]
     resources: [clustermodelpools, clustermodels, models, modelsyncjobs, modelwarmups]
     verbs: [get, list, watch, create, update, patch, delete]
-  - apiGroups: [modelhub.scclabs.dev]
+  - apiGroups: [modeldock.scclabs.dev]
     resources: [clustermodelpools/status, clustermodels/status, models/status, modelsyncjobs/status, modelwarmups/status]
     verbs: [get]

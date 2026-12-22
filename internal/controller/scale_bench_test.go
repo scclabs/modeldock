@@ -36,9 +36,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
-	"github.com/scclabs/modelhub/internal/projector"
-	"github.com/scclabs/modelhub/internal/selection"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
+	"github.com/scclabs/modeldock/internal/projector"
+	"github.com/scclabs/modeldock/internal/selection"
 )
 
 func benchScheme(b *testing.B) *k8sruntime.Scheme {
@@ -47,28 +47,28 @@ func benchScheme(b *testing.B) *k8sruntime.Scheme {
 	if err := clientgoscheme.AddToScheme(s); err != nil {
 		b.Fatal(err)
 	}
-	if err := modelhubv1alpha1.AddToScheme(s); err != nil {
+	if err := modeldockv1alpha1.AddToScheme(s); err != nil {
 		b.Fatal(err)
 	}
 	return s
 }
 
-func buildPoolReconcileObjects(nSelected, nUnselected int) (*modelhubv1alpha1.ClusterModelPool, []client.Object) {
-	pool := &modelhubv1alpha1.ClusterModelPool{
+func buildPoolReconcileObjects(nSelected, nUnselected int) (*modeldockv1alpha1.ClusterModelPool, []client.Object) {
+	pool := &modeldockv1alpha1.ClusterModelPool{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:       "public-main",
 			UID:        "pool-uid-1",
 			Generation: 1,
-			Finalizers: []string{modelhubv1alpha1.FinalizerPoolProtection},
+			Finalizers: []string{modeldockv1alpha1.FinalizerPoolProtection},
 		},
-		Spec: modelhubv1alpha1.ClusterModelPoolSpec{
+		Spec: modeldockv1alpha1.ClusterModelPoolSpec{
 			NamespaceSelector: &metav1.LabelSelector{
-				MatchLabels: map[string]string{"modelhub.scclabs.dev/enabled": "true"},
+				MatchLabels: map[string]string{"modeldock.scclabs.dev/enabled": "true"},
 			},
 			Capacity:     resource.MustParse("100Ti"),
 			MountOptions: []string{"vers=3", "nconnect=8"},
-			Source: modelhubv1alpha1.PoolVolumeSource{
-				CSI: &modelhubv1alpha1.CSIPoolSource{
+			Source: modeldockv1alpha1.PoolVolumeSource{
+				CSI: &modeldockv1alpha1.CSIPoolSource{
 					Driver:           "nfs.csi.k8s.io",
 					VolumeAttributes: map[string]string{"server": "10.0.0.10", "share": "/published"},
 				},
@@ -81,7 +81,7 @@ func buildPoolReconcileObjects(nSelected, nUnselected int) (*modelhubv1alpha1.Cl
 	objs := make([]client.Object, 0, 1+nSelected*3+nUnselected+nSelected*2)
 	objs = append(objs, pool)
 
-	otherPool := &modelhubv1alpha1.ClusterModelPool{
+	otherPool := &modeldockv1alpha1.ClusterModelPool{
 		ObjectMeta: metav1.ObjectMeta{Name: "other-pool", UID: "pool-uid-2"},
 		Spec:       *pool.Spec.DeepCopy(),
 	}
@@ -90,7 +90,7 @@ func buildPoolReconcileObjects(nSelected, nUnselected int) (*modelhubv1alpha1.Cl
 		objs = append(objs, &corev1.Namespace{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:   nsName,
-				Labels: map[string]string{"modelhub.scclabs.dev/enabled": "true"},
+				Labels: map[string]string{"modeldock.scclabs.dev/enabled": "true"},
 			},
 		})
 		proj := projector.ForPoolTemplate(pool)
@@ -129,7 +129,7 @@ func BenchmarkPoolReconcileSteadyState(b *testing.B) {
 			cb := fake.NewClientBuilder().
 				WithScheme(s).
 				WithObjects(objs...).
-				WithStatusSubresource(&modelhubv1alpha1.ClusterModelPool{}, &corev1.PersistentVolumeClaim{}, &corev1.PersistentVolume{})
+				WithStatusSubresource(&modeldockv1alpha1.ClusterModelPool{}, &corev1.PersistentVolumeClaim{}, &corev1.PersistentVolume{})
 			for _, idx := range FieldIndexes() {
 				cb = cb.WithIndex(idx.Obj, idx.Field, idx.Extract)
 			}
@@ -174,14 +174,14 @@ func newIndexedCacheClient(b *testing.B, s *k8sruntime.Scheme, objs []client.Obj
 	b.Helper()
 	poolIndexers := toolscache.Indexers{
 		PoolLabelIndex: func(obj any) ([]string, error) {
-			if p := obj.(client.Object).GetLabels()[modelhubv1alpha1.LabelPool]; p != "" {
+			if p := obj.(client.Object).GetLabels()[modeldockv1alpha1.LabelPool]; p != "" {
 				return []string{p}, nil
 			}
 			return nil, nil
 		},
 	}
 	ic := &indexedCacheClient{
-		Client:  fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&modelhubv1alpha1.ClusterModelPool{}).Build(),
+		Client:  fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&modeldockv1alpha1.ClusterModelPool{}).Build(),
 		nsIdx:   toolscache.NewIndexer(toolscache.MetaNamespaceKeyFunc, toolscache.Indexers{}),
 		pvIdx:   toolscache.NewIndexer(toolscache.MetaNamespaceKeyFunc, poolIndexers),
 		pvcIdx:  toolscache.NewIndexer(toolscache.MetaNamespaceKeyFunc, poolIndexers),
@@ -198,7 +198,7 @@ func newIndexedCacheClient(b *testing.B, s *k8sruntime.Scheme, objs []client.Obj
 		case *corev1.PersistentVolumeClaim:
 			_, _ = TransformPersistentVolumeClaim(v)
 			_ = ic.pvcIdx.Add(v)
-		case *modelhubv1alpha1.ClusterModelPool:
+		case *modeldockv1alpha1.ClusterModelPool:
 			_ = ic.poolIdx.Add(v)
 			_ = ic.Create(context.Background(), v.DeepCopy())
 		}
@@ -209,7 +209,7 @@ func newIndexedCacheClient(b *testing.B, s *k8sruntime.Scheme, objs []client.Obj
 func (ic *indexedCacheClient) Get(_ context.Context, key client.ObjectKey, obj client.Object, _ ...client.GetOption) error {
 	var idx toolscache.Indexer
 	switch obj.(type) {
-	case *modelhubv1alpha1.ClusterModelPool:
+	case *modeldockv1alpha1.ClusterModelPool:
 		idx = ic.poolIdx
 	case *corev1.Namespace:
 		idx = ic.nsIdx
@@ -230,8 +230,8 @@ func (ic *indexedCacheClient) Get(_ context.Context, key client.ObjectKey, obj c
 	}
 	src := item.(client.Object).DeepCopyObject()
 	switch dst := obj.(type) {
-	case *modelhubv1alpha1.ClusterModelPool:
-		*dst = *src.(*modelhubv1alpha1.ClusterModelPool)
+	case *modeldockv1alpha1.ClusterModelPool:
+		*dst = *src.(*modeldockv1alpha1.ClusterModelPool)
 	case *corev1.Namespace:
 		*dst = *src.(*corev1.Namespace)
 	case *corev1.PersistentVolume:
@@ -306,7 +306,7 @@ func BenchmarkPoolReconcileIndexedCache(b *testing.B) {
 				b.Fatalf("warmup reconcile: %v", err)
 			}
 			// Sync updated status into poolIdx so subsequent reconciles see warm status.
-			updated := &modelhubv1alpha1.ClusterModelPool{}
+			updated := &modeldockv1alpha1.ClusterModelPool{}
 			if err := ic.Client.Get(ctx, req.NamespacedName, updated); err == nil {
 				_ = ic.poolIdx.Update(updated)
 			}
@@ -328,11 +328,11 @@ func BenchmarkCacheTransformMemory(b *testing.B) {
 		out := make([]any, 0, n*3)
 		for i := range n {
 			nsName := fmt.Sprintf("ws-%05d", i)
-			lastApplied := fmt.Sprintf(`{"apiVersion":"v1","kind":"Namespace","metadata":{"name":%q,"labels":{"modelhub.scclabs.dev/enabled":"true"},"padding":%q}}`, nsName, strings.Repeat("x", 512))
+			lastApplied := fmt.Sprintf(`{"apiVersion":"v1","kind":"Namespace","metadata":{"name":%q,"labels":{"modeldock.scclabs.dev/enabled":"true"},"padding":%q}}`, nsName, strings.Repeat("x", 512))
 			ns := &corev1.Namespace{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:        nsName,
-					Labels:      map[string]string{"modelhub.scclabs.dev/enabled": "true"},
+					Labels:      map[string]string{"modeldock.scclabs.dev/enabled": "true"},
 					Annotations: map[string]string{corev1.LastAppliedConfigAnnotation: lastApplied},
 					Finalizers:  []string{"kubernetes"},
 					ManagedFields: []metav1.ManagedFieldsEntry{
@@ -342,29 +342,29 @@ func BenchmarkCacheTransformMemory(b *testing.B) {
 				Spec:   corev1.NamespaceSpec{Finalizers: []corev1.FinalizerName{"kubernetes"}},
 				Status: corev1.NamespaceStatus{Phase: corev1.NamespaceActive},
 			}
-			pvcLastApplied := fmt.Sprintf(`{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"name":"modelhub-pool-pub","namespace":%q},"padding":%q}`, nsName, strings.Repeat("y", 512))
+			pvcLastApplied := fmt.Sprintf(`{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"name":"modeldock-pool-pub","namespace":%q},"padding":%q}`, nsName, strings.Repeat("y", 512))
 			pvc := &corev1.PersistentVolumeClaim{
 				ObjectMeta: metav1.ObjectMeta{
-					Name:          "modelhub-pool-pub",
+					Name:          "modeldock-pool-pub",
 					Namespace:     nsName,
-					Labels:        map[string]string{modelhubv1alpha1.LabelManaged: "true", modelhubv1alpha1.LabelPool: "pub"},
+					Labels:        map[string]string{modeldockv1alpha1.LabelManaged: "true", modeldockv1alpha1.LabelPool: "pub"},
 					Annotations:   map[string]string{corev1.LastAppliedConfigAnnotation: pvcLastApplied, "pv.kubernetes.io/bind-completed": "yes"},
 					Finalizers:    []string{"kubernetes.io/pvc-protection"},
-					ManagedFields: []metav1.ManagedFieldsEntry{{Manager: "modelhub", APIVersion: "v1"}},
+					ManagedFields: []metav1.ManagedFieldsEntry{{Manager: "modeldock", APIVersion: "v1"}},
 				},
 				Status: corev1.PersistentVolumeClaimStatus{
 					Phase:      corev1.ClaimBound,
 					Conditions: []corev1.PersistentVolumeClaimCondition{{Type: corev1.PersistentVolumeClaimResizing, Message: pvcLastApplied}},
 				},
 			}
-			pvLastApplied := fmt.Sprintf(`{"apiVersion":"v1","kind":"PersistentVolume","metadata":{"name":"pv-modelhub-pub-%s"},"padding":%q}`, nsName, strings.Repeat("z", 512))
+			pvLastApplied := fmt.Sprintf(`{"apiVersion":"v1","kind":"PersistentVolume","metadata":{"name":"pv-modeldock-pub-%s"},"padding":%q}`, nsName, strings.Repeat("z", 512))
 			pv := &corev1.PersistentVolume{
 				ObjectMeta: metav1.ObjectMeta{
-					Name:          fmt.Sprintf("pv-modelhub-pub-%s", nsName),
-					Labels:        map[string]string{modelhubv1alpha1.LabelManaged: "true", modelhubv1alpha1.LabelPool: "pub"},
+					Name:          fmt.Sprintf("pv-modeldock-pub-%s", nsName),
+					Labels:        map[string]string{modeldockv1alpha1.LabelManaged: "true", modeldockv1alpha1.LabelPool: "pub"},
 					Annotations:   map[string]string{corev1.LastAppliedConfigAnnotation: pvLastApplied},
 					Finalizers:    []string{"kubernetes.io/pv-protection"},
-					ManagedFields: []metav1.ManagedFieldsEntry{{Manager: "modelhub", APIVersion: "v1"}},
+					ManagedFields: []metav1.ManagedFieldsEntry{{Manager: "modeldock", APIVersion: "v1"}},
 				},
 				Status: corev1.PersistentVolumeStatus{Phase: corev1.VolumeBound, Message: pvLastApplied},
 			}
@@ -417,32 +417,32 @@ func BenchmarkClusterModelReconcileSteadyState(b *testing.B) {
 	for _, n := range []int{100, 10000} {
 		b.Run(fmt.Sprintf("models=%d", n), func(b *testing.B) {
 			s := benchScheme(b)
-			pool := &modelhubv1alpha1.ClusterModelPool{
+			pool := &modeldockv1alpha1.ClusterModelPool{
 				ObjectMeta: metav1.ObjectMeta{Name: "public-main"},
-				Spec: modelhubv1alpha1.ClusterModelPoolSpec{
-					Purpose:           modelhubv1alpha1.PoolPurposePublic,
+				Spec: modeldockv1alpha1.ClusterModelPoolSpec{
+					Purpose:           modeldockv1alpha1.PoolPurposePublic,
 					NamespaceSelector: &metav1.LabelSelector{},
 					Capacity:          resource.MustParse("100Ti"),
-					Source: modelhubv1alpha1.PoolVolumeSource{
-						NFS: &modelhubv1alpha1.NFSPoolSource{Server: "10.0.0.10", Path: "/pub"},
+					Source: modeldockv1alpha1.PoolVolumeSource{
+						NFS: &modeldockv1alpha1.NFSPoolSource{Server: "10.0.0.10", Path: "/pub"},
 					},
 				},
 			}
 			objs := make([]client.Object, 0, n+1)
 			objs = append(objs, pool)
 			for i := range n {
-				m := &modelhubv1alpha1.ClusterModel{
+				m := &modeldockv1alpha1.ClusterModel{
 					ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("model-%05d", i), Generation: 1},
-					Spec: modelhubv1alpha1.ClusterModelSpec{
+					Spec: modeldockv1alpha1.ClusterModelSpec{
 						DisplayName:    "Model",
 						PoolRef:        pool.Name,
 						DefaultVersion: "v1",
-						Versions: []modelhubv1alpha1.ModelVersion{
+						Versions: []modeldockv1alpha1.ModelVersion{
 							{
 								Version: "v1",
-								State:   modelhubv1alpha1.VersionStateReady,
+								State:   modeldockv1alpha1.VersionStateReady,
 								Digest:  "sha256:0000000000000000000000000000000000000000000000000000000000000000",
-								ServingProfile: &modelhubv1alpha1.ServingProfile{
+								ServingProfile: &modeldockv1alpha1.ServingProfile{
 									Architecture:              "Qwen3ForCausalLM",
 									ParameterSize:             "32B",
 									Precision:                 "BF16",
@@ -457,15 +457,15 @@ func BenchmarkClusterModelReconcileSteadyState(b *testing.B) {
 					},
 				}
 				if i > 0 {
-					m.Spec.ArtifactType = modelhubv1alpha1.ArtifactTypeLoRAAdapter
-					m.Spec.BaseModelRef = &modelhubv1alpha1.ModelReference{Name: "model-00000", Version: "v1"}
+					m.Spec.ArtifactType = modeldockv1alpha1.ArtifactTypeLoRAAdapter
+					m.Spec.BaseModelRef = &modeldockv1alpha1.ModelReference{Name: "model-00000", Version: "v1"}
 				}
 				objs = append(objs, m)
 			}
 			c := fake.NewClientBuilder().
 				WithScheme(s).
 				WithObjects(objs...).
-				WithStatusSubresource(&modelhubv1alpha1.ClusterModel{}).
+				WithStatusSubresource(&modeldockv1alpha1.ClusterModel{}).
 				Build()
 			r := &ClusterModelReconciler{Client: c, Scheme: s}
 			ctx := context.Background()

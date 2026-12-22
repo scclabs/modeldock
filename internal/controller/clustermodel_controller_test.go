@@ -25,13 +25,13 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
 )
 
 var _ = Describe("ClusterModel controller", func() {
 	condition := func(name, condType string) func(g Gomega) *metav1.Condition {
 		return func(g Gomega) *metav1.Condition {
-			m := &modelhubv1alpha1.ClusterModel{}
+			m := &modeldockv1alpha1.ClusterModel{}
 			g.Expect(k8sClient.Get(ctx, client.ObjectKey{Name: name}, m)).To(Succeed())
 			c := meta.FindStatusCondition(m.Status.Conditions, condType)
 			g.Expect(c).NotTo(BeNil())
@@ -40,60 +40,60 @@ var _ = Describe("ClusterModel controller", func() {
 	}
 
 	It("tracks the base model of an adapter", func() {
-		pool := newPool(uniq("pool"), "modelhub.test/"+uniq("cm"))
+		pool := newPool(uniq("pool"), "modeldock.test/"+uniq("cm"))
 		Expect(k8sClient.Create(ctx, pool)).To(Succeed())
 
 		baseName := uniq("base")
-		lora := &modelhubv1alpha1.ClusterModel{
+		lora := &modeldockv1alpha1.ClusterModel{
 			ObjectMeta: metav1.ObjectMeta{Name: uniq("lora")},
-			Spec: modelhubv1alpha1.ClusterModelSpec{
+			Spec: modeldockv1alpha1.ClusterModelSpec{
 				DisplayName: "lora", PoolRef: pool.Name,
-				ArtifactType: modelhubv1alpha1.ArtifactTypeLoRAAdapter,
-				BaseModelRef: &modelhubv1alpha1.ModelReference{Name: baseName, Version: "v1"},
-				Versions:     []modelhubv1alpha1.ModelVersion{{Version: "r1", State: modelhubv1alpha1.VersionStateReady}},
+				ArtifactType: modeldockv1alpha1.ArtifactTypeLoRAAdapter,
+				BaseModelRef: &modeldockv1alpha1.ModelReference{Name: baseName, Version: "v1"},
+				Versions:     []modeldockv1alpha1.ModelVersion{{Version: "r1", State: modeldockv1alpha1.VersionStateReady}},
 			},
 		}
 		Expect(k8sClient.Create(ctx, lora)).To(Succeed())
 
 		Eventually(func(g Gomega) {
-			c := condition(lora.Name, modelhubv1alpha1.ModelConditionBaseModelResolved)(g)
+			c := condition(lora.Name, modeldockv1alpha1.ModelConditionBaseModelResolved)(g)
 			g.Expect(c.Status).To(Equal(metav1.ConditionFalse))
 			g.Expect(c.Reason).To(Equal("BaseModelNotFound"))
-			r := condition(lora.Name, modelhubv1alpha1.ModelConditionReady)(g)
+			r := condition(lora.Name, modeldockv1alpha1.ModelConditionReady)(g)
 			g.Expect(r.Status).To(Equal(metav1.ConditionFalse))
 		}, timeout, interval).Should(Succeed())
 
-		base := &modelhubv1alpha1.ClusterModel{
+		base := &modeldockv1alpha1.ClusterModel{
 			ObjectMeta: metav1.ObjectMeta{Name: baseName},
-			Spec: modelhubv1alpha1.ClusterModelSpec{
+			Spec: modeldockv1alpha1.ClusterModelSpec{
 				DisplayName: "base", PoolRef: pool.Name,
-				Versions: []modelhubv1alpha1.ModelVersion{{Version: "v1"}},
+				Versions: []modeldockv1alpha1.ModelVersion{{Version: "v1"}},
 			},
 		}
 		Expect(k8sClient.Create(ctx, base)).To(Succeed())
 		Eventually(func(g Gomega) {
-			c := condition(lora.Name, modelhubv1alpha1.ModelConditionBaseModelResolved)(g)
+			c := condition(lora.Name, modeldockv1alpha1.ModelConditionBaseModelResolved)(g)
 			g.Expect(c.Reason).To(Equal("BaseVersionNotReady"))
 		}, timeout, interval).Should(Succeed())
 
 		Eventually(func() error {
-			cur := &modelhubv1alpha1.ClusterModel{}
+			cur := &modeldockv1alpha1.ClusterModel{}
 			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(base), cur); err != nil {
 				return err
 			}
-			cur.Spec.Versions[0].State = modelhubv1alpha1.VersionStateReady
+			cur.Spec.Versions[0].State = modeldockv1alpha1.VersionStateReady
 			return k8sClient.Update(ctx, cur)
 		}, timeout, interval).Should(Succeed())
 		Eventually(func(g Gomega) {
-			c := condition(lora.Name, modelhubv1alpha1.ModelConditionBaseModelResolved)(g)
+			c := condition(lora.Name, modeldockv1alpha1.ModelConditionBaseModelResolved)(g)
 			g.Expect(c.Status).To(Equal(metav1.ConditionTrue))
-			r := condition(lora.Name, modelhubv1alpha1.ModelConditionReady)(g)
+			r := condition(lora.Name, modeldockv1alpha1.ModelConditionReady)(g)
 			g.Expect(r.Status).To(Equal(metav1.ConditionTrue))
 		}, timeout, interval).Should(Succeed())
 
 		c := &metav1.Condition{}
 		Eventually(func(g Gomega) {
-			c = condition(base.Name, modelhubv1alpha1.ModelConditionBaseModelResolved)(g)
+			c = condition(base.Name, modeldockv1alpha1.ModelConditionBaseModelResolved)(g)
 		}, timeout, interval).Should(Succeed())
 		Expect(c.Reason).To(Equal("NotApplicable"))
 
@@ -101,7 +101,7 @@ var _ = Describe("ClusterModel controller", func() {
 		Expect(k8sClient.Delete(ctx, base)).To(Succeed())
 		Expect(k8sClient.Delete(ctx, pool)).To(Succeed())
 		Eventually(func() bool {
-			return apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(pool), &modelhubv1alpha1.ClusterModelPool{}))
+			return apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(pool), &modeldockv1alpha1.ClusterModelPool{}))
 		}, timeout, interval).Should(BeTrue())
 	})
 })

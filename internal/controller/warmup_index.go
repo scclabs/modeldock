@@ -25,7 +25,7 @@ import (
 	toolscache "k8s.io/client-go/tools/cache"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
 )
 
 // WarmupIndex provides a lock-free O(1) lookup from "model/version" to the
@@ -96,12 +96,12 @@ func (w *WarmupIndex) Delete(model, version string) {
 // every replica (leader and followers serving webhooks) maintains an up-to-date
 // lock-free O(1) snapshot.
 func (w *WarmupIndex) Attach(ctx context.Context, c cache.Cache) error {
-	inf, err := c.GetInformer(ctx, &modelhubv1alpha1.ModelWarmup{})
+	inf, err := c.GetInformer(ctx, &modeldockv1alpha1.ModelWarmup{})
 	if err != nil {
 		return err
 	}
 	update := func(obj any) {
-		wu, ok := obj.(*modelhubv1alpha1.ModelWarmup)
+		wu, ok := obj.(*modeldockv1alpha1.ModelWarmup)
 		if !ok {
 			return
 		}
@@ -118,7 +118,7 @@ func (w *WarmupIndex) Attach(ctx context.Context, c cache.Cache) error {
 			if d, ok := obj.(toolscache.DeletedFinalStateUnknown); ok {
 				obj = d.Obj
 			}
-			if wu, ok := obj.(*modelhubv1alpha1.ModelWarmup); ok {
+			if wu, ok := obj.(*modeldockv1alpha1.ModelWarmup); ok {
 				w.Delete(wu.Spec.ModelRef.Name, wu.Spec.ModelRef.Version)
 			}
 		},

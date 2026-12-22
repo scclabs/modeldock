@@ -28,7 +28,7 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
 )
 
 // GCOptions controls storage garbage collection on a pool root.
@@ -154,7 +154,7 @@ func gcUnregistered(ctx context.Context, opts GCOptions, res *GCResult) error {
 			continue
 		}
 		for _, v := range versions {
-			if !v.IsDir() || v.Name() == modelhubv1alpha1.ReservedVersionCurrent || registered[m.Name()+"/"+v.Name()] {
+			if !v.IsDir() || v.Name() == modeldockv1alpha1.ReservedVersionCurrent || registered[m.Name()+"/"+v.Name()] {
 				continue
 			}
 			vDir := filepath.Join(mDir, v.Name())
@@ -212,7 +212,7 @@ func gcOrphanBlobs(opts GCOptions, now time.Time, res *GCResult) error {
 func registeredVersions(ctx context.Context, c client.Reader, namespace string) (map[string]bool, error) {
 	out := make(map[string]bool)
 	if namespace != "" {
-		mlist := &modelhubv1alpha1.ModelList{}
+		mlist := &modeldockv1alpha1.ModelList{}
 		if err := c.List(ctx, mlist, client.InNamespace(namespace)); err != nil {
 			return nil, fmt.Errorf("list Models in %s: %w", namespace, err)
 		}
@@ -224,7 +224,7 @@ func registeredVersions(ctx context.Context, c client.Reader, namespace string) 
 		}
 		return out, nil
 	}
-	list := &modelhubv1alpha1.ClusterModelList{}
+	list := &modeldockv1alpha1.ClusterModelList{}
 	if err := c.List(ctx, list); err != nil {
 		return nil, fmt.Errorf("list ClusterModels: %w", err)
 	}

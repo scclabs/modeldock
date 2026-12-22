@@ -2,13 +2,13 @@
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: {{ include "modelhub.fullname" . }}
+  name: {{ include "modeldock.fullname" . }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
 spec:
   minAvailable: {{ .Values.pdb.minAvailable }}
   selector:
     matchLabels:
-      {{- include "modelhub.selectorLabels" . | nindent 6 }}
+      {{- include "modeldock.selectorLabels" . | nindent 6 }}
 {{- end }}

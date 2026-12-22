@@ -24,13 +24,13 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
 )
 
-func pool(src modelhubv1alpha1.PoolVolumeSource, opts ...string) *modelhubv1alpha1.ClusterModelPool {
-	return &modelhubv1alpha1.ClusterModelPool{
+func pool(src modeldockv1alpha1.PoolVolumeSource, opts ...string) *modeldockv1alpha1.ClusterModelPool {
+	return &modeldockv1alpha1.ClusterModelPool{
 		ObjectMeta: metav1.ObjectMeta{Name: "public-main", UID: "uid-1"},
-		Spec: modelhubv1alpha1.ClusterModelPoolSpec{
+		Spec: modeldockv1alpha1.ClusterModelPoolSpec{
 			NamespaceSelector: &metav1.LabelSelector{},
 			Capacity:          resource.MustParse("100Ti"),
 			MountOptions:      opts,
@@ -40,15 +40,15 @@ func pool(src modelhubv1alpha1.PoolVolumeSource, opts ...string) *modelhubv1alph
 }
 
 func TestCSIProjection(t *testing.T) {
-	secret := &corev1.SecretReference{Name: "ro", Namespace: "modelhub-system"}
-	tmpl := ForPoolTemplate(pool(modelhubv1alpha1.PoolVolumeSource{CSI: &modelhubv1alpha1.CSIPoolSource{
+	secret := &corev1.SecretReference{Name: "ro", Namespace: "modeldock-system"}
+	tmpl := ForPoolTemplate(pool(modeldockv1alpha1.PoolVolumeSource{CSI: &modeldockv1alpha1.CSIPoolSource{
 		Driver:               "csi.juicefs.com",
 		VolumeAttributes:     map[string]string{"subdir": "/public/published"},
 		NodePublishSecretRef: secret,
 	}}, "vers=3", "rw", "vers=3"))
 
 	pv := tmpl.PersistentVolume("ws-alpha")
-	if pv.Name != "pv-modelhub-public-main-ws-alpha" {
+	if pv.Name != "pv-modeldock-public-main-ws-alpha" {
 		t.Fatalf("pv name %q", pv.Name)
 	}
 	if pv.Spec.PersistentVolumeReclaimPolicy != corev1.PersistentVolumeReclaimRetain {
@@ -60,27 +60,27 @@ func TestCSIProjection(t *testing.T) {
 	if !slices.Equal(pv.Spec.MountOptions, []string{"vers=3", "ro"}) {
 		t.Fatalf("mount options %v", pv.Spec.MountOptions)
 	}
-	if pv.Spec.StorageClassName != modelhubv1alpha1.DefaultStorageClassName {
+	if pv.Spec.StorageClassName != modeldockv1alpha1.DefaultStorageClassName {
 		t.Fatalf("storage class %q", pv.Spec.StorageClassName)
 	}
 	csi := pv.Spec.CSI
-	if csi == nil || !csi.ReadOnly || csi.VolumeHandle != "modelhub-public-main-ws-alpha" {
+	if csi == nil || !csi.ReadOnly || csi.VolumeHandle != "modeldock-public-main-ws-alpha" {
 		t.Fatalf("csi %+v", csi)
 	}
 	if csi.NodePublishSecretRef == nil || csi.NodePublishSecretRef.Name != "ro" || csi.VolumeAttributes["subdir"] != "/public/published" {
 		t.Fatalf("csi attributes not copied: %+v", csi)
 	}
 	ref := pv.Spec.ClaimRef
-	if ref == nil || ref.Namespace != "ws-alpha" || ref.Name != "modelhub-pool-public-main" || ref.UID != "" {
+	if ref == nil || ref.Namespace != "ws-alpha" || ref.Name != "modeldock-pool-public-main" || ref.UID != "" {
 		t.Fatalf("claimRef %+v", ref)
 	}
 
 	pvc := tmpl.PersistentVolumeClaim("ws-alpha")
 	if pvc.Spec.VolumeName != pv.Name || pvc.Spec.StorageClassName == nil ||
-		*pvc.Spec.StorageClassName != modelhubv1alpha1.DefaultStorageClassName {
+		*pvc.Spec.StorageClassName != modeldockv1alpha1.DefaultStorageClassName {
 		t.Fatalf("pvc spec %+v", pvc.Spec)
 	}
-	if pvc.Labels[modelhubv1alpha1.LabelManaged] != "true" || pvc.Labels[modelhubv1alpha1.LabelTargetNS] != "ws-alpha" {
+	if pvc.Labels[modeldockv1alpha1.LabelManaged] != "true" || pvc.Labels[modeldockv1alpha1.LabelTargetNS] != "ws-alpha" {
 		t.Fatalf("labels %v", pvc.Labels)
 	}
 	if len(pvc.OwnerReferences) != 1 || pvc.OwnerReferences[0].Kind != "ClusterModelPool" {
@@ -89,7 +89,7 @@ func TestCSIProjection(t *testing.T) {
 }
 
 func TestCSIProjectionUniquePerNamespace(t *testing.T) {
-	src := modelhubv1alpha1.PoolVolumeSource{CSI: &modelhubv1alpha1.CSIPoolSource{
+	src := modeldockv1alpha1.PoolVolumeSource{CSI: &modeldockv1alpha1.CSIPoolSource{
 		Driver: "nfs.csi.k8s.io", VolumeHandleTemplate: "srv#share#{pool}#{namespace}",
 	}}
 	tmpl := ForPoolTemplate(pool(src))
@@ -101,7 +101,7 @@ func TestCSIProjectionUniquePerNamespace(t *testing.T) {
 }
 
 func TestNFSProjection(t *testing.T) {
-	p := pool(modelhubv1alpha1.PoolVolumeSource{NFS: &modelhubv1alpha1.NFSPoolSource{Server: "10.0.0.1", Path: "/pub"}})
+	p := pool(modeldockv1alpha1.PoolVolumeSource{NFS: &modeldockv1alpha1.NFSPoolSource{Server: "10.0.0.1", Path: "/pub"}})
 	p.Spec.DisableROMountOption = true
 	pv := ForPoolTemplate(p).PersistentVolume("ns")
 	if pv.Spec.NFS == nil || !pv.Spec.NFS.ReadOnly || pv.Spec.NFS.Path != "/pub" {
@@ -113,11 +113,11 @@ func TestNFSProjection(t *testing.T) {
 }
 
 func TestTenantManagedIsolation(t *testing.T) {
-	p := pool(modelhubv1alpha1.PoolVolumeSource{CSI: &modelhubv1alpha1.CSIPoolSource{
+	p := pool(modeldockv1alpha1.PoolVolumeSource{CSI: &modeldockv1alpha1.CSIPoolSource{
 		Driver:           "nfs.csi.k8s.io",
 		VolumeAttributes: map[string]string{"share": "/tenants/{namespace}/published"},
 	}})
-	p.Spec.Purpose = modelhubv1alpha1.PoolPurposeTenantManaged
+	p.Spec.Purpose = modeldockv1alpha1.PoolPurposeTenantManaged
 	tmpl := ForPoolTemplate(p)
 	if got := tmpl.PersistentVolume("ns-a").Spec.CSI.VolumeAttributes["share"]; got != "/tenants/ns-a/published" {
 		t.Fatalf("unexpected rendered share: %q", got)

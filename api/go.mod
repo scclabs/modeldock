@@ -1,4 +1,4 @@
-module github.com/scclabs/modelhub/api
+module github.com/scclabs/modeldock/api
 
 go 1.26.0
 

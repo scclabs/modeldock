@@ -1,6 +1,6 @@
 # A LoRA adapter pinned to one version of its base model. The Pod webhook
 # refuses pods that mount this adapter next to a different base version.
-apiVersion: modelhub.scclabs.dev/v1alpha1
+apiVersion: modeldock.scclabs.dev/v1alpha1
 kind: ClusterModel
 metadata:
   name: finance-qwen3-lora

@@ -21,8 +21,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
-	"github.com/scclabs/modelhub/internal/modelmeta"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
+	"github.com/scclabs/modeldock/internal/modelmeta"
 )
 
 func writeFiles(t *testing.T, dir string, files map[string]string) {
@@ -123,16 +123,16 @@ func TestDedupSharesIdenticalShards(t *testing.T) {
 }
 
 func TestApplyKeepsManualServingProfile(t *testing.T) {
-	v := modelhubv1alpha1.ModelVersion{
+	v := modeldockv1alpha1.ModelVersion{
 		Version:        "v1",
-		ServingProfile: &modelhubv1alpha1.ServingProfile{RecommendedEngine: "sglang", RecommendedTensorParallel: 8},
+		ServingProfile: &modeldockv1alpha1.ServingProfile{RecommendedEngine: "sglang", RecommendedTensorParallel: 8},
 	}
 	md := NewVersionMetadata(&modelmeta.InspectionResult{
 		WeightFiles: make([]modelmeta.WeightFile, 3),
-		ServingProfile: &modelhubv1alpha1.ServingProfile{
+		ServingProfile: &modeldockv1alpha1.ServingProfile{
 			Architecture: "Qwen3ForCausalLM", RecommendedEngine: "vllm", RecommendedTensorParallel: 2, MinVRAMGiB: 71,
 		},
-		LoRASpec: &modelhubv1alpha1.LoRASpec{Rank: 32},
+		LoRASpec: &modeldockv1alpha1.LoRASpec{Rank: 32},
 	}, &Manifest{Digest: "sha256:x", Bytes: 3 << 30, Files: make([]FileDigest, 5)})
 	md.Apply(&v)
 

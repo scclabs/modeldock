@@ -26,7 +26,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
 )
 
 // VerifyOptions controls integrity verification of published model versions.
@@ -69,15 +69,15 @@ func Verify(ctx context.Context, opts VerifyOptions) (*VerifyReport, error) {
 		return nil, errors.New("--version requires --model")
 	}
 
-	var models []modelhubv1alpha1.ClusterModel
+	var models []modeldockv1alpha1.ClusterModel
 	if opts.Model != "" {
-		m := &modelhubv1alpha1.ClusterModel{}
+		m := &modeldockv1alpha1.ClusterModel{}
 		if err := opts.Client.Get(ctx, types.NamespacedName{Name: opts.Model}, m); err != nil {
 			return nil, fmt.Errorf("get ClusterModel %s: %w", opts.Model, err)
 		}
-		models = []modelhubv1alpha1.ClusterModel{*m}
+		models = []modeldockv1alpha1.ClusterModel{*m}
 	} else {
-		list := &modelhubv1alpha1.ClusterModelList{}
+		list := &modeldockv1alpha1.ClusterModelList{}
 		if err := opts.Client.List(ctx, list); err != nil {
 			return nil, fmt.Errorf("list ClusterModels: %w", err)
 		}
@@ -128,9 +128,9 @@ func Verify(ctx context.Context, opts VerifyOptions) (*VerifyReport, error) {
 
 		// Verify current symlink matches spec.defaultVersion when verifying the whole model.
 		if opts.Version == "" && m.Spec.DefaultVersion != "" {
-			link := filepath.Join(opts.Root, "published", m.Name, modelhubv1alpha1.ReservedVersionCurrent)
+			link := filepath.Join(opts.Root, "published", m.Name, modeldockv1alpha1.ReservedVersionCurrent)
 			target, err := os.Readlink(link)
-			item := VerifyItem{Model: m.Name, Version: modelhubv1alpha1.ReservedVersionCurrent}
+			item := VerifyItem{Model: m.Name, Version: modeldockv1alpha1.ReservedVersionCurrent}
 			switch {
 			case err != nil:
 				item.Error = fmt.Sprintf("current symlink unreadable: %v", err)

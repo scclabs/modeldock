@@ -1,13 +1,13 @@
 # devbox: mount every public pool available in the namespace. Each pool
 # appears at /models/<pool>, models at /models/<pool>/<model>/<version> and the
-# default version at /models/<pool>/<model>/current. MODELHUB_MODELS_DIR=/models.
+# default version at /models/<pool>/<model>/current. MODELDOCK_MODELS_DIR=/models.
 apiVersion: v1
 kind: Pod
 metadata:
   name: devbox
   namespace: ws-demo
   annotations:
-    modelhub.scclabs.dev/mounts: |
+    modeldock.scclabs.dev/mounts: |
       [{"pool": "*", "mountPath": "/models"}]
 spec:
   containers:

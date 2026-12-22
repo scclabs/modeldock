@@ -4,9 +4,9 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.22.0
-  name: models.modelhub.scclabs.dev
+  name: models.modeldock.scclabs.dev
 spec:
-  group: modelhub.scclabs.dev
+  group: modeldock.scclabs.dev
   names:
     kind: Model
     listKind: ModelList
@@ -132,7 +132,7 @@ spec:
               poolRef:
                 description: poolRef names the TenantManaged ClusterModelPool holding
                   this tenant's weights. Immutable.
-                maxLength: 49
+                maxLength: 48
                 minLength: 1
                 type: string
                 x-kubernetes-validations:
@@ -154,7 +154,7 @@ spec:
                     digest:
                       description: |-
                         digest is a deterministic sha256 over the version directory, written
-                        by modelhub-publish.
+                        by modeldock-publish.
                       pattern: ^sha256:[a-f0-9]{64}$
                       type: string
                     fileCount:
@@ -277,7 +277,7 @@ spec:
                     servingProfile:
                       description: |-
                         servingProfile is the inference runtime contract, detected by
-                        modelhub-publish and adjustable by hand.
+                        modeldock-publish and adjustable by hand.
                       properties:
                         architecture:
                           description: Architecture is the model architecture class
@@ -359,7 +359,7 @@ spec:
                     state:
                       default: Preparing
                       description: |-
-                        state of the version. Set to Ready by modelhub-publish after the
+                        state of the version. Set to Ready by modeldock-publish after the
                         directory is published.
                       enum:
                       - Preparing

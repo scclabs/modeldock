@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package publish implements the filesystem and API steps of modelhub-publish.
+// Package publish implements the filesystem and API steps of modeldock-publish.
 package publish
 
 import (
@@ -29,7 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
 )
 
 var (
@@ -57,7 +57,7 @@ func Validate(name, version string) error {
 	if !nameRe.MatchString(name) || len(name) > 63 {
 		return fmt.Errorf("model name %q must be a DNS label", name)
 	}
-	if !versionRe.MatchString(version) || version == modelhubv1alpha1.ReservedVersionCurrent {
+	if !versionRe.MatchString(version) || version == modeldockv1alpha1.ReservedVersionCurrent {
 		return fmt.Errorf("version %q is invalid", version)
 	}
 	return nil
@@ -100,7 +100,7 @@ func (l Layout) SetCurrent(name, version string) error {
 	if err := os.Symlink(version, tmp); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, filepath.Join(dir, modelhubv1alpha1.ReservedVersionCurrent)); err != nil {
+	if err := os.Rename(tmp, filepath.Join(dir, modeldockv1alpha1.ReservedVersionCurrent)); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
@@ -108,9 +108,9 @@ func (l Layout) SetCurrent(name, version string) error {
 }
 
 // UpdateModel applies mutate to a ClusterModel, retrying on conflicts.
-func UpdateModel(ctx context.Context, c client.Client, name string, mutate func(*modelhubv1alpha1.ClusterModel) error) error {
+func UpdateModel(ctx context.Context, c client.Client, name string, mutate func(*modeldockv1alpha1.ClusterModel) error) error {
 	for range 5 {
-		m := &modelhubv1alpha1.ClusterModel{}
+		m := &modeldockv1alpha1.ClusterModel{}
 		if err := c.Get(ctx, types.NamespacedName{Name: name}, m); err != nil {
 			return err
 		}
@@ -126,8 +126,8 @@ func UpdateModel(ctx context.Context, c client.Client, name string, mutate func(
 }
 
 // SetState sets the state of a version, adding the version when register is true.
-func SetState(version string, state modelhubv1alpha1.ModelVersionState, register bool) func(*modelhubv1alpha1.ClusterModel) error {
-	return func(m *modelhubv1alpha1.ClusterModel) error {
+func SetState(version string, state modeldockv1alpha1.ModelVersionState, register bool) func(*modeldockv1alpha1.ClusterModel) error {
+	return func(m *modeldockv1alpha1.ClusterModel) error {
 		for i := range m.Spec.Versions {
 			if m.Spec.Versions[i].Version == version {
 				m.Spec.Versions[i].State = state
@@ -137,7 +137,7 @@ func SetState(version string, state modelhubv1alpha1.ModelVersionState, register
 		if !register {
 			return fmt.Errorf("ClusterModel %s has no version %q (use --register)", m.Name, version)
 		}
-		m.Spec.Versions = append(m.Spec.Versions, modelhubv1alpha1.ModelVersion{Version: version, State: state})
+		m.Spec.Versions = append(m.Spec.Versions, modeldockv1alpha1.ModelVersion{Version: version, State: state})
 		return nil
 	}
 }

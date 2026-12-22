@@ -30,8 +30,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
-	"github.com/scclabs/modelhub/internal/modelmeta"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
+	"github.com/scclabs/modeldock/internal/modelmeta"
 )
 
 // PromoteResult summarizes a promoted model version.
@@ -77,9 +77,9 @@ func Promote(ctx context.Context, opts PromoteOptions) (*PromoteResult, error) {
 		return nil, fmt.Errorf("source model directory %s: %w", srcDir, err)
 	}
 
-	var srcModel *modelhubv1alpha1.Model
+	var srcModel *modeldockv1alpha1.Model
 	if opts.Client != nil {
-		m := &modelhubv1alpha1.Model{}
+		m := &modeldockv1alpha1.Model{}
 		if err := opts.Client.Get(ctx, types.NamespacedName{Namespace: opts.Namespace, Name: opts.FromModel}, m); err != nil {
 			return nil, fmt.Errorf("get source Model %s/%s: %w", opts.Namespace, opts.FromModel, err)
 		}
@@ -107,7 +107,7 @@ func Promote(ctx context.Context, opts PromoteOptions) (*PromoteResult, error) {
 	}
 
 	layout := Layout{Root: opts.ToRoot}
-	artType := modelhubv1alpha1.ArtifactTypeFullWeight
+	artType := modeldockv1alpha1.ArtifactTypeFullWeight
 	if srcModel != nil {
 		artType = srcModel.EffectiveArtifactType()
 	}
@@ -152,8 +152,8 @@ func Promote(ctx context.Context, opts PromoteOptions) (*PromoteResult, error) {
 }
 
 func markPromotedReady(ctx context.Context, opts PromoteOptions, md VersionMetadata) error {
-	return UpdateModel(ctx, opts.Client, opts.ToModel, func(m *modelhubv1alpha1.ClusterModel) error {
-		if err := SetState(opts.ToVersion, modelhubv1alpha1.VersionStateReady, true)(m); err != nil {
+	return UpdateModel(ctx, opts.Client, opts.ToModel, func(m *modeldockv1alpha1.ClusterModel) error {
+		if err := SetState(opts.ToVersion, modeldockv1alpha1.VersionStateReady, true)(m); err != nil {
 			return err
 		}
 		for i := range m.Spec.Versions {
@@ -169,8 +169,8 @@ func markPromotedReady(ctx context.Context, opts PromoteOptions, md VersionMetad
 	})
 }
 
-func ensurePromotedClusterModel(ctx context.Context, opts PromoteOptions, srcModel *modelhubv1alpha1.Model) error {
-	cm := &modelhubv1alpha1.ClusterModel{}
+func ensurePromotedClusterModel(ctx context.Context, opts PromoteOptions, srcModel *modeldockv1alpha1.Model) error {
+	cm := &modeldockv1alpha1.ClusterModel{}
 	err := opts.Client.Get(ctx, types.NamespacedName{Name: opts.ToModel}, cm)
 	if err == nil {
 		return nil
@@ -179,35 +179,35 @@ func ensurePromotedClusterModel(ctx context.Context, opts PromoteOptions, srcMod
 		return fmt.Errorf("get target ClusterModel %s: %w", opts.ToModel, err)
 	}
 	displayName := opts.ToModel
-	category := modelhubv1alpha1.CategoryLLM
-	artType := modelhubv1alpha1.ArtifactTypeFullWeight
-	var baseRef *modelhubv1alpha1.ModelReference
+	category := modeldockv1alpha1.CategoryLLM
+	artType := modeldockv1alpha1.ArtifactTypeFullWeight
+	var baseRef *modeldockv1alpha1.ModelReference
 	if srcModel != nil {
 		displayName = srcModel.Spec.DisplayName
 		category = srcModel.Spec.Category
 		artType = srcModel.EffectiveArtifactType()
-		if srcModel.Spec.BaseModelRef != nil && srcModel.Spec.BaseModelRef.EffectiveKind() == modelhubv1alpha1.MountKindClusterModel {
-			baseRef = &modelhubv1alpha1.ModelReference{
+		if srcModel.Spec.BaseModelRef != nil && srcModel.Spec.BaseModelRef.EffectiveKind() == modeldockv1alpha1.MountKindClusterModel {
+			baseRef = &modeldockv1alpha1.ModelReference{
 				Name:    srcModel.Spec.BaseModelRef.Name,
 				Version: srcModel.Spec.BaseModelRef.Version,
 			}
 		}
 	}
-	cm = &modelhubv1alpha1.ClusterModel{
+	cm = &modeldockv1alpha1.ClusterModel{
 		ObjectMeta: metav1.ObjectMeta{Name: opts.ToModel},
-		Spec: modelhubv1alpha1.ClusterModelSpec{
+		Spec: modeldockv1alpha1.ClusterModelSpec{
 			DisplayName:  displayName,
 			Category:     category,
 			PoolRef:      opts.ToPool,
 			ArtifactType: artType,
 			BaseModelRef: baseRef,
-			Versions: []modelhubv1alpha1.ModelVersion{{
+			Versions: []modeldockv1alpha1.ModelVersion{{
 				Version: opts.ToVersion,
-				State:   modelhubv1alpha1.VersionStatePreparing,
-				Lineage: &modelhubv1alpha1.LineageSpec{
-					SourceType: modelhubv1alpha1.SourceTypeManual,
-					ParentModelRef: &modelhubv1alpha1.ModelReference{
-						Kind:    modelhubv1alpha1.MountKindModel,
+				State:   modeldockv1alpha1.VersionStatePreparing,
+				Lineage: &modeldockv1alpha1.LineageSpec{
+					SourceType: modeldockv1alpha1.SourceTypeManual,
+					ParentModelRef: &modeldockv1alpha1.ModelReference{
+						Kind:    modeldockv1alpha1.MountKindModel,
 						Name:    opts.FromModel,
 						Version: opts.FromVersion,
 					},

@@ -28,17 +28,17 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
 )
 
 // SetupClusterModelWebhookWithManager registers the model validator.
 func SetupClusterModelWebhookWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewWebhookManagedBy(mgr, &modelhubv1alpha1.ClusterModel{}).
+	return ctrl.NewWebhookManagedBy(mgr, &modeldockv1alpha1.ClusterModel{}).
 		WithValidator(&ClusterModelValidator{Client: mgr.GetClient()}).
 		Complete()
 }
 
-// +kubebuilder:webhook:path=/validate-modelhub-scclabs-dev-v1alpha1-clustermodel,mutating=false,failurePolicy=fail,sideEffects=None,groups=modelhub.scclabs.dev,resources=clustermodels,verbs=create;update,versions=v1alpha1,name=vclustermodel-v1alpha1.modelhub.scclabs.dev,admissionReviewVersions=v1
+// +kubebuilder:webhook:path=/validate-modeldock-scclabs-dev-v1alpha1-clustermodel,mutating=false,failurePolicy=fail,sideEffects=None,groups=modeldock.scclabs.dev,resources=clustermodels,verbs=create;update,versions=v1alpha1,name=vclustermodel-v1alpha1.modeldock.scclabs.dev,admissionReviewVersions=v1
 
 // ClusterModelValidator checks pool references and version transitions.
 type ClusterModelValidator struct {
@@ -46,7 +46,7 @@ type ClusterModelValidator struct {
 }
 
 // ValidateCreate implements admission.Validator.
-func (v *ClusterModelValidator) ValidateCreate(ctx context.Context, obj *modelhubv1alpha1.ClusterModel) (admission.Warnings, error) {
+func (v *ClusterModelValidator) ValidateCreate(ctx context.Context, obj *modeldockv1alpha1.ClusterModel) (admission.Warnings, error) {
 	start := time.Now()
 	if err := validateAccessPolicy(obj.Spec.AccessPolicy); err != nil {
 		recordValidatingMetric("clustermodel", start, err)
@@ -62,7 +62,7 @@ func (v *ClusterModelValidator) ValidateCreate(ctx context.Context, obj *modelhu
 }
 
 // ValidateUpdate implements admission.Validator.
-func (v *ClusterModelValidator) ValidateUpdate(_ context.Context, oldObj, newObj *modelhubv1alpha1.ClusterModel) (admission.Warnings, error) {
+func (v *ClusterModelValidator) ValidateUpdate(_ context.Context, oldObj, newObj *modeldockv1alpha1.ClusterModel) (admission.Warnings, error) {
 	if !newObj.DeletionTimestamp.IsZero() {
 		return nil, nil
 	}
@@ -76,7 +76,7 @@ func (v *ClusterModelValidator) ValidateUpdate(_ context.Context, oldObj, newObj
 	return nil, err
 }
 
-func validateAccessPolicy(ap *modelhubv1alpha1.ModelAccessPolicy) error {
+func validateAccessPolicy(ap *modeldockv1alpha1.ModelAccessPolicy) error {
 	if ap == nil || ap.NamespaceSelector == nil {
 		return nil
 	}
@@ -86,7 +86,7 @@ func validateAccessPolicy(ap *modelhubv1alpha1.ModelAccessPolicy) error {
 	return nil
 }
 
-func validateVersionTransitions(oldVersions []modelhubv1alpha1.ModelVersion, findNew func(string) (modelhubv1alpha1.ModelVersion, bool)) error {
+func validateVersionTransitions(oldVersions []modeldockv1alpha1.ModelVersion, findNew func(string) (modeldockv1alpha1.ModelVersion, bool)) error {
 	for i := range oldVersions {
 		old := &oldVersions[i]
 		if !old.Mountable() {
@@ -94,12 +94,12 @@ func validateVersionTransitions(oldVersions []modelhubv1alpha1.ModelVersion, fin
 		}
 		cur, ok := findNew(old.Version)
 		if !ok {
-			if old.State == modelhubv1alpha1.VersionStateReady {
+			if old.State == modeldockv1alpha1.VersionStateReady {
 				return fmt.Errorf("version %q is Ready and cannot be removed; set it to Deprecated first", old.Version)
 			}
 			continue
 		}
-		if cur.State == modelhubv1alpha1.VersionStatePreparing {
+		if cur.State == modeldockv1alpha1.VersionStatePreparing {
 			return fmt.Errorf("version %q is %s and cannot go back to Preparing; published versions are immutable", old.Version, old.State)
 		}
 		if old.Digest != "" && cur.Digest != old.Digest {
@@ -113,28 +113,28 @@ func validateVersionTransitions(oldVersions []modelhubv1alpha1.ModelVersion, fin
 }
 
 // ValidateDelete implements admission.Validator.
-func (v *ClusterModelValidator) ValidateDelete(_ context.Context, _ *modelhubv1alpha1.ClusterModel) (admission.Warnings, error) {
+func (v *ClusterModelValidator) ValidateDelete(_ context.Context, _ *modeldockv1alpha1.ClusterModel) (admission.Warnings, error) {
 	return nil, nil
 }
 
 // validateBaseModel checks that an adapter or draft model points at an
 // existing FullWeight model version.
-func (v *ClusterModelValidator) validateBaseModel(ctx context.Context, m *modelhubv1alpha1.ClusterModel) (admission.Warnings, error) {
+func (v *ClusterModelValidator) validateBaseModel(ctx context.Context, m *modeldockv1alpha1.ClusterModel) (admission.Warnings, error) {
 	ref := m.Spec.BaseModelRef
-	if ref == nil || m.EffectiveArtifactType() == modelhubv1alpha1.ArtifactTypeFullWeight {
+	if ref == nil || m.EffectiveArtifactType() == modeldockv1alpha1.ArtifactTypeFullWeight {
 		return nil, nil
 	}
 	if ref.Name == m.Name {
 		return nil, fmt.Errorf("spec.baseModelRef: a model cannot be its own base")
 	}
-	base := &modelhubv1alpha1.ClusterModel{}
+	base := &modeldockv1alpha1.ClusterModel{}
 	if err := v.Client.Get(ctx, types.NamespacedName{Name: ref.Name}, base); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, fmt.Errorf("spec.baseModelRef: ClusterModel %q not found", ref.Name)
 		}
 		return nil, err
 	}
-	if base.EffectiveArtifactType() != modelhubv1alpha1.ArtifactTypeFullWeight {
+	if base.EffectiveArtifactType() != modeldockv1alpha1.ArtifactTypeFullWeight {
 		return nil, fmt.Errorf("spec.baseModelRef: ClusterModel %q is a %s, not FullWeight", ref.Name, base.EffectiveArtifactType())
 	}
 	bv, ok := base.FindVersion(ref.Version)
@@ -147,15 +147,15 @@ func (v *ClusterModelValidator) validateBaseModel(ctx context.Context, m *modelh
 	return nil, nil
 }
 
-func (v *ClusterModelValidator) validatePool(ctx context.Context, d *modelhubv1alpha1.ClusterModel) error {
-	pool := &modelhubv1alpha1.ClusterModelPool{}
+func (v *ClusterModelValidator) validatePool(ctx context.Context, d *modeldockv1alpha1.ClusterModel) error {
+	pool := &modeldockv1alpha1.ClusterModelPool{}
 	if err := v.Client.Get(ctx, types.NamespacedName{Name: d.Spec.PoolRef}, pool); err != nil {
 		if apierrors.IsNotFound(err) {
 			return fmt.Errorf("spec.poolRef: ClusterModelPool %q not found", d.Spec.PoolRef)
 		}
 		return err
 	}
-	if pool.EffectivePurpose() != modelhubv1alpha1.PoolPurposePublic {
+	if pool.EffectivePurpose() != modeldockv1alpha1.PoolPurposePublic {
 		return fmt.Errorf("spec.poolRef: ClusterModelPool %q is not a Public pool", d.Spec.PoolRef)
 	}
 	if !pool.DeletionTimestamp.IsZero() {

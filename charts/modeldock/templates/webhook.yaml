@@ -1,13 +1,13 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "modelhub.webhookService" . }}
+  name: {{ include "modeldock.webhookService" . }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
 spec:
   selector:
-    {{- include "modelhub.selectorLabels" . | nindent 4 }}
+    {{- include "modeldock.selectorLabels" . | nindent 4 }}
   ports:
     - name: webhook
       port: 443
@@ -19,53 +19,53 @@ spec:
 apiVersion: v1
 kind: Secret
 metadata:
-  name: {{ include "modelhub.certSecret" . }}
+  name: {{ include "modeldock.certSecret" . }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
 type: Opaque
 {{- else }}
 ---
 apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:
-  name: {{ include "modelhub.fullname" . }}-selfsigned
+  name: {{ include "modeldock.fullname" . }}-selfsigned
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
 spec:
   selfSigned: {}
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: {{ include "modelhub.fullname" . }}-webhook
+  name: {{ include "modeldock.fullname" . }}-webhook
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
 spec:
-  secretName: {{ include "modelhub.certSecret" . }}
+  secretName: {{ include "modeldock.certSecret" . }}
   dnsNames:
-    - {{ include "modelhub.webhookService" . }}.{{ .Release.Namespace }}.svc
-    - {{ include "modelhub.webhookService" . }}.{{ .Release.Namespace }}.svc.cluster.local
+    - {{ include "modeldock.webhookService" . }}.{{ .Release.Namespace }}.svc
+    - {{ include "modeldock.webhookService" . }}.{{ .Release.Namespace }}.svc.cluster.local
   issuerRef:
     kind: Issuer
-    name: {{ include "modelhub.fullname" . }}-selfsigned
+    name: {{ include "modeldock.fullname" . }}-selfsigned
 {{- end }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingWebhookConfiguration
 metadata:
-  name: {{ include "modelhub.mutatingName" . }}
+  name: {{ include "modeldock.mutatingName" . }}
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
-  {{- include "modelhub.caInjection" . | nindent 2 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
+  {{- include "modeldock.caInjection" . | nindent 2 }}
 webhooks:
-  - name: pod-mutator.modelhub.scclabs.dev
+  - name: pod-mutator.modeldock.scclabs.dev
     admissionReviewVersions: [v1]
     clientConfig:
       service:
-        name: {{ include "modelhub.webhookService" . }}
+        name: {{ include "modeldock.webhookService" . }}
         namespace: {{ .Release.Namespace }}
         path: /mutate--v1-pod
     rules:
@@ -80,15 +80,15 @@ webhooks:
       - name: has-mounts-annotation
         expression: >-
           has(object.metadata.annotations) && (
-            'modelhub.scclabs.dev/mounts' in object.metadata.annotations ||
-            'modelhub.scclabs.dev/injected' in object.metadata.annotations ||
-            'modelhub.scclabs.dev/resolved' in object.metadata.annotations
+            'modeldock.scclabs.dev/mounts' in object.metadata.annotations ||
+            'modeldock.scclabs.dev/injected' in object.metadata.annotations ||
+            'modeldock.scclabs.dev/resolved' in object.metadata.annotations
           )
     namespaceSelector:
       matchExpressions:
         - key: kubernetes.io/metadata.name
           operator: NotIn
-          values: {{ include "modelhub.excludedNamespaces" . }}
+          values: {{ include "modeldock.excludedNamespaces" . }}
     failurePolicy: Fail
     sideEffects: None
     timeoutSeconds: {{ .Values.webhook.timeoutSeconds }}
@@ -97,81 +97,81 @@ webhooks:
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingWebhookConfiguration
 metadata:
-  name: {{ include "modelhub.validatingName" . }}
+  name: {{ include "modeldock.validatingName" . }}
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
-  {{- include "modelhub.caInjection" . | nindent 2 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
+  {{- include "modeldock.caInjection" . | nindent 2 }}
 webhooks:
-  - name: vclustermodelpool-v1alpha1.modelhub.scclabs.dev
+  - name: vclustermodelpool-v1alpha1.modeldock.scclabs.dev
     admissionReviewVersions: [v1]
     clientConfig:
       service:
-        name: {{ include "modelhub.webhookService" . }}
+        name: {{ include "modeldock.webhookService" . }}
         namespace: {{ .Release.Namespace }}
-        path: /validate-modelhub-scclabs-dev-v1alpha1-clustermodelpool
+        path: /validate-modeldock-scclabs-dev-v1alpha1-clustermodelpool
     rules:
       - operations: [CREATE, UPDATE]
-        apiGroups: [modelhub.scclabs.dev]
+        apiGroups: [modeldock.scclabs.dev]
         apiVersions: [v1alpha1]
         resources: [clustermodelpools]
     failurePolicy: Fail
     sideEffects: None
     timeoutSeconds: {{ .Values.webhook.timeoutSeconds }}
-  - name: vclustermodel-v1alpha1.modelhub.scclabs.dev
+  - name: vclustermodel-v1alpha1.modeldock.scclabs.dev
     admissionReviewVersions: [v1]
     clientConfig:
       service:
-        name: {{ include "modelhub.webhookService" . }}
+        name: {{ include "modeldock.webhookService" . }}
         namespace: {{ .Release.Namespace }}
-        path: /validate-modelhub-scclabs-dev-v1alpha1-clustermodel
+        path: /validate-modeldock-scclabs-dev-v1alpha1-clustermodel
     rules:
       - operations: [CREATE, UPDATE]
-        apiGroups: [modelhub.scclabs.dev]
+        apiGroups: [modeldock.scclabs.dev]
         apiVersions: [v1alpha1]
         resources: [clustermodels]
     failurePolicy: Fail
     sideEffects: None
     timeoutSeconds: {{ .Values.webhook.timeoutSeconds }}
-  - name: vmodel-v1alpha1.modelhub.scclabs.dev
+  - name: vmodel-v1alpha1.modeldock.scclabs.dev
     admissionReviewVersions: [v1]
     clientConfig:
       service:
-        name: {{ include "modelhub.webhookService" . }}
+        name: {{ include "modeldock.webhookService" . }}
         namespace: {{ .Release.Namespace }}
-        path: /validate-modelhub-scclabs-dev-v1alpha1-model
+        path: /validate-modeldock-scclabs-dev-v1alpha1-model
     rules:
       - operations: [CREATE, UPDATE]
-        apiGroups: [modelhub.scclabs.dev]
+        apiGroups: [modeldock.scclabs.dev]
         apiVersions: [v1alpha1]
         resources: [models]
     failurePolicy: Fail
     sideEffects: None
     timeoutSeconds: {{ .Values.webhook.timeoutSeconds }}
-  - name: vmodelsyncjob-v1alpha1.modelhub.scclabs.dev
+  - name: vmodelsyncjob-v1alpha1.modeldock.scclabs.dev
     admissionReviewVersions: [v1]
     clientConfig:
       service:
-        name: {{ include "modelhub.webhookService" . }}
+        name: {{ include "modeldock.webhookService" . }}
         namespace: {{ .Release.Namespace }}
-        path: /validate-modelhub-scclabs-dev-v1alpha1-modelsyncjob
+        path: /validate-modeldock-scclabs-dev-v1alpha1-modelsyncjob
     rules:
       - operations: [CREATE, UPDATE]
-        apiGroups: [modelhub.scclabs.dev]
+        apiGroups: [modeldock.scclabs.dev]
         apiVersions: [v1alpha1]
         resources: [modelsyncjobs]
     failurePolicy: Fail
     sideEffects: None
     timeoutSeconds: {{ .Values.webhook.timeoutSeconds }}
-  - name: vmodelwarmup-v1alpha1.modelhub.scclabs.dev
+  - name: vmodelwarmup-v1alpha1.modeldock.scclabs.dev
     admissionReviewVersions: [v1]
     clientConfig:
       service:
-        name: {{ include "modelhub.webhookService" . }}
+        name: {{ include "modeldock.webhookService" . }}
         namespace: {{ .Release.Namespace }}
-        path: /validate-modelhub-scclabs-dev-v1alpha1-modelwarmup
+        path: /validate-modeldock-scclabs-dev-v1alpha1-modelwarmup
     rules:
       - operations: [CREATE, UPDATE]
-        apiGroups: [modelhub.scclabs.dev]
+        apiGroups: [modeldock.scclabs.dev]
         apiVersions: [v1alpha1]
         resources: [modelwarmups]
     failurePolicy: Fail

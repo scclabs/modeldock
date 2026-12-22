@@ -23,20 +23,20 @@ import (
 
 func TestPVNameFitsSubdomain(t *testing.T) {
 	short := PVName("public-main", "ws-alpha")
-	if short != "pv-modelhub-public-main-ws-alpha" {
+	if short != "pv-modeldock-public-main-ws-alpha" {
 		t.Fatalf("unexpected name %q", short)
 	}
-	long := PVName(strings.Repeat("p", 49), strings.Repeat("n", 63)+strings.Repeat("x", 200))
+	long := PVName(strings.Repeat("p", 48), strings.Repeat("n", 63)+strings.Repeat("x", 200))
 	if len(long) > 253 {
 		t.Fatalf("name too long: %d", len(long))
 	}
-	if long == PVName(strings.Repeat("p", 49), strings.Repeat("n", 63)+strings.Repeat("y", 200)) {
+	if long == PVName(strings.Repeat("p", 48), strings.Repeat("n", 63)+strings.Repeat("y", 200)) {
 		t.Fatal("hash suffix does not disambiguate")
 	}
 }
 
 func TestVolumeHandle(t *testing.T) {
-	if got := VolumeHandle("modelhub-{pool}-{namespace}", "p", "ns"); got != "modelhub-p-ns" {
+	if got := VolumeHandle("modeldock-{pool}-{namespace}", "p", "ns"); got != "modeldock-p-ns" {
 		t.Fatalf("got %q", got)
 	}
 	if !UnknownPlaceholder("x-{namespace}-{foo}") || UnknownPlaceholder("{pool}/{namespace}") {
@@ -48,7 +48,7 @@ func TestEnvNames(t *testing.T) {
 	if got := ModelEnv("qwen3-8b"); got != "MODEL_QWEN3_8B_DIR" {
 		t.Fatalf("got %q", got)
 	}
-	if got := PoolEnv("public-main"); got != "MODELHUB_POOL_PUBLIC_MAIN_DIR" {
+	if got := PoolEnv("public-main"); got != "MODELDOCK_POOL_PUBLIC_MAIN_DIR" {
 		t.Fatalf("got %q", got)
 	}
 }

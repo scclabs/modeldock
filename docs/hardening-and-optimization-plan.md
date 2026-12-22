@@ -1,6 +1,6 @@
-# modelhub 架构解耦、简化、极致性能与安全加固实施方案
+# modeldock 架构解耦、简化、极致性能与安全加固实施方案
 
-本文档针对 `modelhub`（含 F1–F8 落地后的完整代码库）进行全面审计，围绕以下七大核心目标制定可直接落地的工程实施方案：
+本文档针对 `modeldock`（含 F1–F8 落地后的完整代码库）进行全面审计，围绕以下七大核心目标制定可直接落地的工程实施方案：
 
 1. **去耦合**：剥离对外部内部系统（`workspace.scclabs.dev`、`TrainPilot`、`DevBox`、`infersvc` 等）的硬编码依赖；
 2. **设计与实现简化 + 历史清理**：消除重复逻辑与历史残留代码；
@@ -15,22 +15,22 @@
 
 | 维度 | 审计发现的核心问题数 | 代表性问题（已定位至源码） |
 |---|---|---|
-| **外部项目解耦** | 3 类 | `charts/modelhub/templates/rbac.yaml` 硬编码 `workspace.scclabs.dev/aggregate-to-member`；`api/v1alpha1/common_types.go` 耦合 `TrainTaskReference`/`TrainPilot`/`DevBox`/`infersvc`；`config/samples/` 耦合内部产品命名 |
+| **外部项目解耦** | 3 类 | `charts/modeldock/templates/rbac.yaml` 硬编码 `workspace.scclabs.dev/aggregate-to-member`；`api/v1alpha1/common_types.go` 耦合 `TrainTaskReference`/`TrainPilot`/`DevBox`/`infersvc`；`config/samples/` 耦合内部产品命名 |
 | **简化与历史清理** | 4 类 | `internal/projector/projector.go` 并存 `PoolTemplate` 与旧 `Projection`；`clustermodel_controller.go` 与 `model_controller.go` 大量重复；`pod_webhook.go` 重复解析逻辑；`docs/recommended-features-plan.md` 规划态残留 |
-| **实现与文档一致性** | 5 类 | `README.md` 与 `docs/*.md` 仍只描述 2 个 CRD，遗漏 `Model`/`ModelSyncJob`/`ModelWarmup`、`accessPolicy`、`injectServingEnv`、`gc/verify/promote/export/warmup`、`kubectl-modelhub` 与 `metrics.*` |
+| **实现与文档一致性** | 5 类 | `README.md` 与 `docs/*.md` 仍只描述 2 个 CRD，遗漏 `Model`/`ModelSyncJob`/`ModelWarmup`、`accessPolicy`、`injectServingEnv`、`gc/verify/promote/export/warmup`、`kubectl-modeldock` 与 `metrics.*` |
 | **性能/资源/规模** | 6 大瓶颈 | `computeVersionUsage` $O(M \times P)$ 全量 List+JSON 反序列化；`attachWarmupHints` 每次 Pod 准入全量 List `ModelWarmup`；`CacheOptions()` 未裁剪 `Node` 与 `batch/v1.Job`（10k 节点/100k Job 下 GB 级 RSS 爆炸）；指标时序泄漏 |
 | **安全与权限泄露** | 7 项隐患 | `ModelSyncJob` 允许任意 `rwVolumeSource`（含 `hostPath`）/镜像/SA 且无命名空间限制与 `SecurityContext`；`ModelWarmup` 无校验 Webhook 且允许任意命令/镜像；`ModelValidator` 未校验 `NamespaceSelector`；OCI auth 凭据泄露与 gzip 炸弹；VAP 漏拦 `ephemeralcontainers` |
-| **潜在 Bug** | 8 项缺陷 | `ClusterModelPoolReconciler` 未 Watch `Model` 导致删池永久卡死；`ModelActivePods` 指标在 Pod 退出归零时不重置；`ModelWarmup` 删除不清理 Node 标签；`ModelSyncJob` 未校验目标模型 `poolRef` 一致性且缺少同池并发上限；`kubectl-modelhub` flag 顺序限制 |
+| **潜在 Bug** | 8 项缺陷 | `ClusterModelPoolReconciler` 未 Watch `Model` 导致删池永久卡死；`ModelActivePods` 指标在 Pod 退出归零时不重置；`ModelWarmup` 删除不清理 Node 标签；`ModelSyncJob` 未校验目标模型 `poolRef` 一致性且缺少同池并发上限；`kubectl-modeldock` flag 顺序限制 |
 
 ---
 
 ## 2. 模块一：外部项目解耦方案
 
 ### 2.1 Helm RBAC 聚合标签去耦
-- **现状问题**：`charts/modelhub/values.yaml` 与 `charts/modelhub/templates/rbac.yaml` 硬编码了 `rbac.modelViewer.aggregateToWorkspaceMember: true` 与 `workspace.scclabs.dev/aggregate-to-member: view`。
+- **现状问题**：`charts/modeldock/values.yaml` 与 `charts/modeldock/templates/rbac.yaml` 硬编码了 `rbac.modelViewer.aggregateToWorkspaceMember: true` 与 `workspace.scclabs.dev/aggregate-to-member: view`。
 - **实施方案**：
   - 移除 `rbac.modelViewer.aggregateToWorkspaceMember`，替换为通用的 `rbac.modelViewer.additionalLabels: {}`（默认空对象）。
-  - 外部平台如需聚合只读权限，只需在 `values.yaml` 覆盖时传入 `rbac.modelViewer.additionalLabels`，`modelhub` 本身不感知任何外部 API Group。
+  - 外部平台如需聚合只读权限，只需在 `values.yaml` 覆盖时传入 `rbac.modelViewer.additionalLabels`，`modeldock` 本身不感知任何外部 API Group。
 
 ### 2.2 API 血缘字段通用化
 - **现状问题**：`api/v1alpha1/common_types.go` 中：
@@ -44,7 +44,7 @@
 ### 2.3 示例清单与测试标签去耦
 - **现状问题**：`config/samples/pool-*.yaml`、`docs/crd.md`、`internal/controller/scale_bench_test.go` 等多处硬编码 `workspace.scclabs.dev/enabled: "true"`，且示例文件名耦合 `pod-devbox.yaml`、`pod-infersvc.yaml`、`pod-trainjob.yaml`。
 - **实施方案**：
-  - 统一使用 `modelhub.scclabs.dev/enabled: "true"` 作为示例与基准测试的默认命名空间标签；
+  - 统一使用 `modeldock.scclabs.dev/enabled: "true"` 作为示例与基准测试的默认命名空间标签；
   - 重命名并精简示例：`pod-serving.yaml`（基座 + LoRA + `injectServingEnv`）、`pod-wildcard.yaml`（整池/通配挂载）、`pod-tenant-model.yaml`（私有 `Model`）、`modelsyncjob-s3.yaml`、`modelwarmup.yaml`。
 
 ---
@@ -75,11 +75,11 @@
 ### 4.1 正式文档全面同步
 | 文档 | 需要同步更新的内容 |
 |---|---|
-| `README.md` | 更新 CRD 概览表（5 个 CRD：`ClusterModelPool`/`ClusterModel`/`Model`/`ModelSyncJob`/`ModelWarmup`）、`kubectl-modelhub` 与多源同步能力 |
-| `docs/architecture.md` | 补充 `Model`（租户隔离根目录）、`ModelSyncJob`、`ModelWarmup` 架构图与机制；更新 `MountRequest`（`kind: Model`、`injectServingEnv`）与 `modelhub.scclabs.dev/accept-license`、`has-mounts` 标签说明；明确区分“独立 Pool 硬隔离”与“`accessPolicy` 准入软控制” |
+| `README.md` | 更新 CRD 概览表（5 个 CRD：`ClusterModelPool`/`ClusterModel`/`Model`/`ModelSyncJob`/`ModelWarmup`）、`kubectl-modeldock` 与多源同步能力 |
+| `docs/architecture.md` | 补充 `Model`（租户隔离根目录）、`ModelSyncJob`、`ModelWarmup` 架构图与机制；更新 `MountRequest`（`kind: Model`、`injectServingEnv`）与 `modeldock.scclabs.dev/accept-license`、`has-mounts` 标签说明；明确区分“独立 Pool 硬隔离”与“`accessPolicy` 准入软控制” |
 | `docs/crd.md` | 完整记录 `TenantManaged` 池隔离规则、`ClusterModel.spec.accessPolicy`、`status.versionUsage`，以及 `Model`、`ModelSyncJob`、`ModelWarmup` 规格与准入规则 |
-| `docs/deployment.md` | 更新 `values.yaml`（`metrics.serviceMonitor`/`prometheusRule`、`rbac.modelViewer.additionalLabels`、`syncNamespace`、`--publish-image`）；补充 `modelhub-publish` 全部子命令（`gc`/`verify`/`promote`/`export`/`warmup` 及 S3/OCI 下载）与 `kubectl-modelhub` 用法 |
-| `docs/development.md` | 更新目录结构、新增 `hack/e2e/run-features.sh` 端到端测试说明、`make build` 产物清单（含 `kubectl-modelhub`） |
+| `docs/deployment.md` | 更新 `values.yaml`（`metrics.serviceMonitor`/`prometheusRule`、`rbac.modelViewer.additionalLabels`、`syncNamespace`、`--publish-image`）；补充 `modeldock-publish` 全部子命令（`gc`/`verify`/`promote`/`export`/`warmup` 及 S3/OCI 下载）与 `kubectl-modeldock` 用法 |
+| `docs/development.md` | 更新目录结构、新增 `hack/e2e/run-features.sh` 端到端测试说明、`make build` 产物清单（含 `kubectl-modeldock`） |
 
 ### 4.2 自动化一致性门禁（CI）
 在 `.github/workflows/` 中强化四项自动检查：
@@ -101,7 +101,7 @@
 | **1. 模型活跃 Pod 引用统计（`computeVersionUsage`）** | 每次模型 Reconcile 全量 `List` 100k Pod + 100k 次 `json.Unmarshal`：$O(M \times P) \approx 10^8$ 次解析 | Informer 增量维护 `UsageTracker`（按 `podUID` 增量 `+1/-1`），Reconcile $O(1)$ 内存读取 | **$> 10,000\times$ CPU 与内存分配降低** |
 | **2. Pod Webhook 预热亲和查询（`attachWarmupHints`）** | 每次 Pod 创建全量 `List` `ModelWarmupList`：$O(W)$ + 深拷贝 | `ModelWarmupReconciler` 维护无锁 `atomic.Pointer[map[string]string]` 快照，Webhook $O(1)$ 零分配查表 | **$> 1,000\times$ 延迟与分配降低** |
 | **3. `corev1.Node` Informer 缓存内存** | 全量缓存原始 `Node`（含 `Images`/`VolumesInUse`/`Addresses`，~30KB/节点 × 10k = **~300MB–1GB RSS**） | `TransformNode` 仅保留 `Name`/`Labels`/`Unschedulable`/`NodeReady`（~200B/节点 × 10k = **~2MB**），且仅在启用 Warmup 时注册 | **$> 150\times$ 内存降低** |
-| **4. `batch/v1.Job` Informer 缓存内存** | 无 Label 过滤，缓存全集群 100k 业务 Job（~10KB/Job = **~1GB+ RSS**） | `CacheOptions()` 按 `modelhub.scclabs.dev/managed=true` 过滤 + `TransformJob`（仅保留活跃 modelhub Job ~10 个 = **< 50KB**） | **$> 10,000\times$ 内存降低** |
+| **4. `batch/v1.Job` Informer 缓存内存** | 无 Label 过滤，缓存全集群 100k 业务 Job（~10KB/Job = **~1GB+ RSS**） | `CacheOptions()` 按 `modeldock.scclabs.dev/managed=true` 过滤 + `TransformJob`（仅保留活跃 modeldock Job ~10 个 = **< 50KB**） | **$> 10,000\times$ 内存降低** |
 | **5. Webhook 通配池选择（`resolveAllPools`）** | 每次创建遍历所有池并实时解析 `LabelSelector` | 维护预编译 `SelectorCache`（按 `pool.Generation` 缓存已编译 `labels.Selector`） | **$10\times \sim 100\times$ CPU 降低** |
 | **6. Prometheus 指标时序泄漏** | 删除模型/版本后 `ModelVersions`/`ModelActivePods` 永不释放，长周期内存线性增长 | 删除/变更时调用 `DeletePartialMatch` 清理废弃时序 | **消除长期内存泄漏（稳态常量内存）** |
 
@@ -117,7 +117,7 @@
   - `ClusterModelReconciler` / `ModelReconciler` 调用 `UsageTracker.Get(kind, ns, name)` 实现 **$O(1)$ 零分配**读取。
 
 #### 5.2.2 `CacheOptions()` 全面极限裁剪（`internal/controller/cache.go`）
-- 新增 `batch/v1.Job` 缓存规则：`Label: modelhub.scclabs.dev/managed=true` + `TransformJob`（剥离 `Spec`、`ManagedFields`、`Annotations`，仅保留 `Name`/`Namespace`/`OwnerReferences`/`Status.Conditions`）。
+- 新增 `batch/v1.Job` 缓存规则：`Label: modeldock.scclabs.dev/managed=true` + `TransformJob`（剥离 `Spec`、`ManagedFields`、`Annotations`，仅保留 `Name`/`Namespace`/`OwnerReferences`/`Status.Conditions`）。
 - 新增 `corev1.Node` 缓存规则：`TransformNode`（剥离 `Images`、`VolumesAttached`、`VolumesInUse`、`Addresses`、`Capacity`、`Allocatable`、`Annotations`、`ManagedFields`，仅保留 `Name`、`Labels`、`Spec.Unschedulable` 与 `NodeReady` 条件）。
 - 现有 `TransformNamespace` / `TransformPersistentVolume` / `TransformPersistentVolumeClaim` / `TransformMountedPod` 继续保持极简裁剪。
 
@@ -140,7 +140,7 @@
 | **S3** | **High** | `ModelValidator`（`internal/webhook/v1alpha1/model_webhook.go`）只校验 `pool.Purpose == TenantManaged`，未校验 `Model.Namespace` 是否被池的 `namespaceSelector` 选中（或处于排除列表） | 在 `ModelValidator.validatePool` 中加载 `Namespace` 并调用 `selection.Selects(pool, ns, excluded)`，未选中直接拒绝创建 |
 | **S4** | **High** | `internal/hub/oci.go` 中：<br>1. `exchangeOCIBearerToken` 直接向 `Www-Authenticate` 响应头指定的任意 `realm` URL 发送 `Username/Password/Token`（可能被恶意镜像站劫持到 HTTP 明文或内网 SSRF 地址）；<br>2. `extractTar` 解压 gzip tar 未限制解压总字节数（存在 gzip bomb 磁盘打满风险） | 1. 校验 `realm` 必须为合法 URL，当原始 registry 为 HTTPS 时严禁降级到 HTTP，且仅在同源或显式受信任场景携带基本凭据；<br>2. 在 `extractTar` 中引入最大单文件与总解压大小上限保护（默认 2TiB 或可配置上限，拒绝异常膨胀流），并在出错/摘要校验失败时清理已解压的脏文件 |
 | **S5** | **Medium** | `internal/hub/s3.go` 在 `defaultHTTPClient` 重定向时可能保留 `X-Amz-*` 头；且 `listS3` 分页无最大页数保护（恶意服务端可构造死循环分页） | 在 `CheckRedirect` 中跨 Host 同时清除 `Authorization`、`X-Amz-Security-Token`、`X-Amz-Date`、`X-Amz-Content-Sha256`；为 `listS3` 增加最大分页数上限（如 10,000 页） |
-| **S6** | **Medium** | `charts/modelhub/templates/admissionpolicy.yaml` 的 `protect-pod-mounts` 仅拦截 `CREATE pods`，未拦截 `UPDATE pods/ephemeralcontainers`，租户可能通过 `kubectl debug` 注入读写挂载受管 PVC 的临时容器 | 在 `protect-pod-mounts` VAP 中增加 `UPDATE` `pods/ephemeralcontainers` 拦截规则，确保临时容器引用 `modelhub-pool-*` 卷时也必须 `readOnly: true` |
+| **S6** | **Medium** | `charts/modeldock/templates/admissionpolicy.yaml` 的 `protect-pod-mounts` 仅拦截 `CREATE pods`，未拦截 `UPDATE pods/ephemeralcontainers`，租户可能通过 `kubectl debug` 注入读写挂载受管 PVC 的临时容器 | 在 `protect-pod-mounts` VAP 中增加 `UPDATE` `pods/ephemeralcontainers` 拦截规则，确保临时容器引用 `modeldock-pool-*` 卷时也必须 `readOnly: true` |
 | **S7** | **Medium** | `config/rbac/role.yaml` 中 Manager 对 `nodes` 拥有 `update` 权限（实际仅需 `patch` 标签），对 `clustermodels` 拥有全局 `update`/`patch`/`create` 权限 | 将 `nodes` RBAC 收窄为 `get;list;watch;patch`（移除 `update`）；`ModelSyncJob` / `ModelWarmup` 控制器支持通过 `--enable-sync-controller` / `--enable-warmup-controller` 按需启停，最小化默认攻击面 |
 
 ---
@@ -149,14 +149,14 @@
 
 | 编号 | 位置 | Bug 根因 | 修复方案 |
 |---|---|---|---|
-| **B1** | `internal/controller/modelwarmup_controller.go` | `ModelWarmup` 被删除后，节点上已打的 `modelhub.scclabs.dev/warmed-<hash>=true` 标签永远残留；且控制器未 Watch `Node`，新加入的节点不会自动触发预热 | 1. 为 `ModelWarmup` 增加 Finalizer `modelhub.scclabs.dev/warmup-cleanup`，删除时清理节点上对应标签并更新 `WarmupIndex`；<br>2. 增加 `Node` Watch（仅响应 `NodeReady` 变更与 `Labels` 变更）自动预热匹配的新节点 |
+| **B1** | `internal/controller/modelwarmup_controller.go` | `ModelWarmup` 被删除后，节点上已打的 `modeldock.scclabs.dev/warmed-<hash>=true` 标签永远残留；且控制器未 Watch `Node`，新加入的节点不会自动触发预热 | 1. 为 `ModelWarmup` 增加 Finalizer `modeldock.scclabs.dev/warmup-cleanup`，删除时清理节点上对应标签并更新 `WarmupIndex`；<br>2. 增加 `Node` Watch（仅响应 `NodeReady` 变更与 `Labels` 变更）自动预热匹配的新节点 |
 | **B2** | `internal/controller/modelsyncjob_controller.go` | 1. 若 `ModelSyncJob` 指向已存在的 `ClusterModel`，但 `syncJob.Spec.PoolRef != cm.Spec.PoolRef`，控制器未校验，会导致权重发布到错误的池；<br>2. 缺少同池并发 SyncJob 上限控制 | 1. 校验 `cm.Spec.PoolRef == syncJob.Spec.PoolRef`，不一致时立即标记 `Failed`（`Reason: PoolMismatch`）；<br>2. 增加 `--max-concurrent-syncs-per-pool`（默认 `2`），超限时 `RequeueAfter: 15s` 排队等待 |
 | **B3** | `internal/controller/clustermodel_controller.go` & `model_controller.go` | 当某模型最后一个挂载 Pod 退出后，`computeVersionUsage` 返回 `nil`，导致循环不再执行，`metrics.ModelActivePods` 永远停留在 `1` 而不会归零 | 由 `UsageTracker` 在计数变化时直接同步 `metrics.ModelActivePods.Set(float64(count))`，并在归零时显式置 `0`（模型删除时 `DeletePartialMatch` 清理） |
 | **B4** | `internal/webhook/v1/pod_webhook.go` | `checkConflicts` 按 `e.model` 字符串判重而非 `(kind, name)`，导致同 Pod 挂载同名 `ClusterModel` 和 `Model` 时报错信息误称 `ClusterModel "x" is requested more than once` | 将判重 key 改为 `(e.modelKind, e.model)`，同时明确提示同名模型引发的 `MODEL_<NAME>_DIR` 环境变量冲突 |
 | **B5** | `internal/controller/clustermodelpool_controller.go` | `SetupWithManager` 仅 Watch 了 `ClusterModel`，未 Watch `Model`；导致 `TenantManaged` 池进入删除阻塞（`ModelsReferencePool`）后，即使删除了所有引用它的 `Model`，池也不会被重新入队解锁 | 在 `ClusterModelPoolReconciler.SetupWithManager` 中增加对 `Model` 的 Watch（通过 `spec.poolRef` 映射到池名称） |
 | **B6** | `internal/publish/gc.go` | `--prune-unregistered` 只查询了 `ClusterModelList`，若在 `TenantManaged` 池根目录运行会误将合法的 `Model` 目录识别为未注册并删除 | 新增 `--namespace` 参数支持，或同时检查 `ClusterModelList` 与目标命名空间的 `ModelList` |
 | **B7** | `internal/hub/oci.go` | `fetchOCILayer` 解压 tar 或下载文件在 digest 校验失败时，已写入 `OutDir` 的文件未被清理，可能污染后续重试 | 先解压到同目录临时子目录（或记录写入路径），校验 digest 通过后再原子移入目标位置，失败时 `RemoveAll` 清理 |
-| **B8** | `cmd/kubectl-modelhub/main.go` | 标准库 `flag.FlagSet` 遇到首个位置参数即停止解析 flag，导致 `kubectl modelhub usage my-model -n ws-a` 报错 | 在 `run()` 解析前增加轻量参数重排（将 `-flag` / `--flag` 移至位置参数之前），完全兼容 `kubectl` 参数习惯 |
+| **B8** | `cmd/kubectl-modeldock/main.go` | 标准库 `flag.FlagSet` 遇到首个位置参数即停止解析 flag，导致 `kubectl modeldock usage my-model -n ws-a` 报错 | 在 `run()` 解析前增加轻量参数重排（将 `-flag` / `--flag` 移至位置参数之前），完全兼容 `kubectl` 参数习惯 |
 
 ---
 

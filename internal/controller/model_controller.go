@@ -35,8 +35,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
-	"github.com/scclabs/modelhub/internal/metrics"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
+	"github.com/scclabs/modeldock/internal/metrics"
 )
 
 // ModelReconciler resolves the TenantManaged pool and base model of a namespaced Model.
@@ -47,37 +47,37 @@ type ModelReconciler struct {
 	MaxConcurrentReconciles int
 }
 
-// +kubebuilder:rbac:groups=modelhub.scclabs.dev,resources=models,verbs=get;list;watch
-// +kubebuilder:rbac:groups=modelhub.scclabs.dev,resources=models/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=modeldock.scclabs.dev,resources=models,verbs=get;list;watch
+// +kubebuilder:rbac:groups=modeldock.scclabs.dev,resources=models/status,verbs=get;update;patch
 
 // Reconcile updates the status of one namespaced Model.
 func (r *ModelReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	m := &modelhubv1alpha1.Model{}
+	m := &modeldockv1alpha1.Model{}
 	if err := r.Get(ctx, req.NamespacedName, m); err != nil {
 		if apierrors.IsNotFound(err) {
-			metrics.DeleteModelMetrics(string(modelhubv1alpha1.MountKindModel), req.Namespace+"/"+req.Name)
+			metrics.DeleteModelMetrics(string(modeldockv1alpha1.MountKindModel), req.Namespace+"/"+req.Name)
 			return ctrl.Result{}, nil
 		}
 		return ctrl.Result{}, err
 	}
 
 	metricName := m.Namespace + "/" + m.Name
-	ready := summarizeModelVersions(modelhubv1alpha1.MountKindModel, metricName, m.Spec.PoolRef, m.Spec.Versions)
+	ready := summarizeModelVersions(modeldockv1alpha1.MountKindModel, metricName, m.Spec.PoolRef, m.Spec.Versions)
 
 	var (
-		usage []modelhubv1alpha1.VersionUsage
+		usage []modeldockv1alpha1.VersionUsage
 		err   error
 	)
 	if r.Usage != nil {
-		usage = r.Usage.Get(modelhubv1alpha1.MountKindModel, m.Namespace, m.Name)
+		usage = r.Usage.Get(modeldockv1alpha1.MountKindModel, m.Namespace, m.Name)
 	} else {
-		usage, err = computeVersionUsageFallback(ctx, r.Client, m.Namespace, modelhubv1alpha1.MountKindModel, m.Name)
+		usage, err = computeVersionUsageFallback(ctx, r.Client, m.Namespace, modeldockv1alpha1.MountKindModel, m.Name)
 		if err != nil {
 			return ctrl.Result{}, err
 		}
 	}
 
-	poolCond, err := resolvePoolCondition(ctx, r.Client, m.Spec.PoolRef, modelhubv1alpha1.PoolPurposeTenantManaged, "PoolNotTenantManaged", m.Generation)
+	poolCond, err := resolvePoolCondition(ctx, r.Client, m.Spec.PoolRef, modeldockv1alpha1.PoolPurposeTenantManaged, "PoolNotTenantManaged", m.Generation)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -101,7 +101,7 @@ func (r *ModelReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	return ctrl.Result{}, r.Status().Patch(ctx, m, client.MergeFrom(orig))
 }
 
-func namespacedModelStatusChanged(st *modelhubv1alpha1.ModelStatus, gen int64, ready int32, usage []modelhubv1alpha1.VersionUsage, conds ...metav1.Condition) bool {
+func namespacedModelStatusChanged(st *modeldockv1alpha1.ModelStatus, gen int64, ready int32, usage []modeldockv1alpha1.VersionUsage, conds ...metav1.Condition) bool {
 	if st.ObservedGeneration != gen || st.ReadyVersions != ready || !versionUsageEqual(st.VersionUsage, usage) {
 		return true
 	}
@@ -115,7 +115,7 @@ func (r *ModelReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}
 	byIndex := func(index string) handler.EventHandler {
 		return handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
-			list := &modelhubv1alpha1.ModelList{}
+			list := &modeldockv1alpha1.ModelList{}
 			if err := mgr.GetClient().List(ctx, list, client.MatchingFields{index: obj.GetName()}); err != nil {
 				logf.FromContext(ctx).Error(err, "Failed to list Models", "index", index)
 				return nil
@@ -135,7 +135,7 @@ func (r *ModelReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		if !ok {
 			return nil
 		}
-		targets := r.Usage.TargetsForPod(pod, modelhubv1alpha1.MountKindModel)
+		targets := r.Usage.TargetsForPod(pod, modeldockv1alpha1.MountKindModel)
 		reqs := make([]reconcile.Request, 0, len(targets))
 		for _, mk := range targets {
 			reqs = append(reqs, reconcile.Request{NamespacedName: types.NamespacedName{
@@ -161,10 +161,10 @@ func (r *ModelReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		concurrency = 4
 	}
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&modelhubv1alpha1.Model{}, builder.WithPredicates(specOrDeletingPredicate())).
-		Watches(&modelhubv1alpha1.ClusterModelPool{}, byIndex(PoolRefIndex), builder.WithPredicates(poolRelevantToModelsPredicate())).
-		Watches(&modelhubv1alpha1.ClusterModel{}, byIndex(BaseModelRefIndex), builder.WithPredicates(specOrDeletingPredicate())).
-		Watches(&modelhubv1alpha1.Model{}, byIndex(BaseModelRefIndex), builder.WithPredicates(specOrDeletingPredicate())).
+		For(&modeldockv1alpha1.Model{}, builder.WithPredicates(specOrDeletingPredicate())).
+		Watches(&modeldockv1alpha1.ClusterModelPool{}, byIndex(PoolRefIndex), builder.WithPredicates(poolRelevantToModelsPredicate())).
+		Watches(&modeldockv1alpha1.ClusterModel{}, byIndex(BaseModelRefIndex), builder.WithPredicates(specOrDeletingPredicate())).
+		Watches(&modeldockv1alpha1.Model{}, byIndex(BaseModelRefIndex), builder.WithPredicates(specOrDeletingPredicate())).
 		Watches(&corev1.Pod{}, byMountedPod, builder.WithPredicates(podDeletePredicate)).
 		WithOptions(ctrlpkg.Options{MaxConcurrentReconciles: concurrency}).
 		Named("model").

@@ -1,4 +1,4 @@
-# Build the manager and modelhub-publish binaries
+# Build the manager and modeldock-publish binaries
 ARG BASE_IMAGE=golang:1.26
 FROM --platform=$BUILDPLATFORM ${BASE_IMAGE} AS builder
 ARG TARGETOS
@@ -13,12 +13,12 @@ RUN go mod download
 COPY . .
 
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o manager ./cmd/main.go && \
-    CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o modelhub-publish ./cmd/modelhub-publish
+    CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o modeldock-publish ./cmd/modeldock-publish
 
 FROM gcr.io/distroless/static:nonroot
-LABEL org.opencontainers.image.source=https://github.com/scclabs/modelhub
+LABEL org.opencontainers.image.source=https://github.com/scclabs/modeldock
 WORKDIR /
-COPY --from=builder /workspace/manager /workspace/modelhub-publish /
+COPY --from=builder /workspace/manager /workspace/modeldock-publish /
 USER 65532:65532
 
 ENTRYPOINT ["/manager"]

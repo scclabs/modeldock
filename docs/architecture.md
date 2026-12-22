@@ -1,17 +1,17 @@
 # 架构、存储与 Pod 挂载机制
 
-`modelhub` 是基于全闪共享文件系统的 Kubernetes 公共模型中心，将共享存储上已发布的模型目录以只读 Shadow PV/PVC 投影到租户 Namespace，工作负载通过 Pod 注解按模型版本或整池挂载权重，无需拉取、解包或在节点上落盘。
+`modeldock` 是基于全闪共享文件系统的 Kubernetes 公共模型中心，将共享存储上已发布的模型目录以只读 Shadow PV/PVC 投影到租户 Namespace，工作负载通过 Pod 注解按模型版本或整池挂载权重，无需拉取、解包或在节点上落盘。
 
 ## 整体机制
 
 | 组件 | 作用 |
 |---|---|
-| `ClusterModelPoolReconciler` | 为每个匹配 `namespaceSelector` 的 Namespace 创建一套只读 Shadow PV/PVC（`pv-modelhub-<pool>-<ns>` / `modelhub-pool-<pool>`），修复漂移、回收不再匹配的 Namespace，并用 finalizer 保护删除 |
+| `ClusterModelPoolReconciler` | 为每个匹配 `namespaceSelector` 的 Namespace 创建一套只读 Shadow PV/PVC（`pv-modeldock-<pool>-<ns>` / `modeldock-pool-<pool>`），修复漂移、回收不再匹配的 Namespace，并用 finalizer 保护删除 |
 | `ClusterModelReconciler` | 解析模型的 `poolRef` 与 `baseModelRef`，统计可挂载版本，写入 `Ready` / `PoolResolved` / `BaseModelResolved` 条件 |
-| Pod Mutating Webhook | 读取 `modelhub.scclabs.dev/mounts` 注解，注入只读 PVC Volume、按 `subPath` 的只读挂载与环境变量；不创建任何对象，Shadow PVC 尚未投影时 Pod 保持 Pending |
+| Pod Mutating Webhook | 读取 `modeldock.scclabs.dev/mounts` 注解，注入只读 PVC Volume、按 `subPath` 的只读挂载与环境变量；不创建任何对象，Shadow PVC 尚未投影时 Pod 保持 Pending |
 | 准入 Webhook | 校验 `ClusterModelPool` / `ClusterModel` 的字段组合、池引用、基座引用与版本不可变规则 |
-| `ValidatingAdmissionPolicy` | 拒绝租户修改/删除受管 PV/PVC、抢占 `modelhub-pool-*` / `pv-modelhub-*` 名称，以及非只读挂载受管 Shadow PVC 的 Pod |
-| `modelhub-publish` | 从 HuggingFace / ModelScope 断点续传下载到 `staging/`，严格预检、计算摘要、可选硬链接去重，原子 `rename` 到 `published/`，维护 `current` 软链并回写 `ClusterModel` |
+| `ValidatingAdmissionPolicy` | 拒绝租户修改/删除受管 PV/PVC、抢占 `modeldock-pool-*` / `pv-modeldock-*` 名称，以及非只读挂载受管 Shadow PVC 的 Pod |
+| `modeldock-publish` | 从 HuggingFace / ModelScope 断点续传下载到 `staging/`，严格预检、计算摘要、可选硬链接去重，原子 `rename` 到 `published/`，维护 `current` 软链并回写 `ClusterModel` |
 
 ### 可见性边界与只读防线
 
@@ -37,7 +37,7 @@
 ```yaml
 metadata:
   annotations:
-    modelhub.scclabs.dev/mounts: |
+    modeldock.scclabs.dev/mounts: |
       [
         {"name": "qwen3-32b-instruct", "version": "v1", "mountPath": "/models/base"},
         {"name": "finance-qwen3-lora", "mountPath": "/models/lora-finance"}
@@ -58,10 +58,10 @@ metadata:
 
 ### 注入结果
 
-- 每个池一个只读 PVC Volume `modelhub-pool-<pool>`，Pod 中已有同名但指向其他 PVC 的 Volume 时拒绝；
+- 每个池一个只读 PVC Volume `modeldock-pool-<pool>`，Pod 中已有同名但指向其他 PVC 的 Volume 时拒绝；
 - 每个模型一个只读 `volumeMount`，`subPath` 为 `<model>/<version>`；池挂载时 `subPath` 为空；
-- 环境变量值为挂载路径：模型 `MODEL_<NAME>_DIR`、池 `MODELHUB_POOL_<POOL>_DIR`；`"pool": "*"` 额外设置 `MODELHUB_MODELS_DIR=<mountPath>`，并为每个可见池挂载到 `<mountPath>/<pool>`；
-- 注解 `modelhub.scclabs.dev/injected: "true"`、`modelhub.scclabs.dev/resolved`（已解析挂载的 JSON）与标签 `modelhub.scclabs.dev/has-mounts: "true"`（用于增量活跃引用追踪与 `kubectl modelhub usage`）；
+- 环境变量值为挂载路径：模型 `MODEL_<NAME>_DIR`、池 `MODELDOCK_POOL_<POOL>_DIR`；`"pool": "*"` 额外设置 `MODELDOCK_MODELS_DIR=<mountPath>`，并为每个可见池挂载到 `<mountPath>/<pool>`；
+- 注解 `modeldock.scclabs.dev/injected: "true"`、`modeldock.scclabs.dev/resolved`（已解析挂载的 JSON）与标签 `modeldock.scclabs.dev/has-mounts: "true"`（用于增量活跃引用追踪与 `kubectl modeldock usage`）；
 - 若挂载的 `ClusterModel` 版本存在已完成的 `ModelWarmup`，自动注入低权重 `preferredDuringSchedulingIgnoredDuringExecution` 软节点亲和（不阻塞调度）。
 
 ### 拒绝与告警规则

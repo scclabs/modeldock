@@ -27,25 +27,25 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
-	"github.com/scclabs/modelhub/internal/metrics"
-	"github.com/scclabs/modelhub/internal/naming"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
+	"github.com/scclabs/modeldock/internal/metrics"
+	"github.com/scclabs/modeldock/internal/naming"
 )
 
 // SetupClusterModelPoolWebhookWithManager registers the pool validator.
 func SetupClusterModelPoolWebhookWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewWebhookManagedBy(mgr, &modelhubv1alpha1.ClusterModelPool{}).
+	return ctrl.NewWebhookManagedBy(mgr, &modeldockv1alpha1.ClusterModelPool{}).
 		WithValidator(&ClusterModelPoolValidator{}).
 		Complete()
 }
 
-// +kubebuilder:webhook:path=/validate-modelhub-scclabs-dev-v1alpha1-clustermodelpool,mutating=false,failurePolicy=fail,sideEffects=None,groups=modelhub.scclabs.dev,resources=clustermodelpools,verbs=create;update,versions=v1alpha1,name=vclustermodelpool-v1alpha1.modelhub.scclabs.dev,admissionReviewVersions=v1
+// +kubebuilder:webhook:path=/validate-modeldock-scclabs-dev-v1alpha1-clustermodelpool,mutating=false,failurePolicy=fail,sideEffects=None,groups=modeldock.scclabs.dev,resources=clustermodelpools,verbs=create;update,versions=v1alpha1,name=vclustermodelpool-v1alpha1.modeldock.scclabs.dev,admissionReviewVersions=v1
 
 // ClusterModelPoolValidator covers the checks CEL cannot express.
 type ClusterModelPoolValidator struct{}
 
 // ValidateCreate implements admission.Validator.
-func (v *ClusterModelPoolValidator) ValidateCreate(_ context.Context, obj *modelhubv1alpha1.ClusterModelPool) (admission.Warnings, error) {
+func (v *ClusterModelPoolValidator) ValidateCreate(_ context.Context, obj *modeldockv1alpha1.ClusterModelPool) (admission.Warnings, error) {
 	start := time.Now()
 	err := validatePool(obj)
 	recordValidatingMetric("clustermodelpool", start, err)
@@ -53,7 +53,7 @@ func (v *ClusterModelPoolValidator) ValidateCreate(_ context.Context, obj *model
 }
 
 // ValidateUpdate implements admission.Validator.
-func (v *ClusterModelPoolValidator) ValidateUpdate(_ context.Context, _, newObj *modelhubv1alpha1.ClusterModelPool) (admission.Warnings, error) {
+func (v *ClusterModelPoolValidator) ValidateUpdate(_ context.Context, _, newObj *modeldockv1alpha1.ClusterModelPool) (admission.Warnings, error) {
 	if !newObj.DeletionTimestamp.IsZero() {
 		// Let finalizer removal through even if the spec became invalid.
 		return nil, nil
@@ -75,13 +75,13 @@ func recordValidatingMetric(name string, start time.Time, err error) {
 
 // ValidateDelete implements admission.Validator. Deletion is guarded by the
 // pool-protection finalizer instead of the webhook.
-func (v *ClusterModelPoolValidator) ValidateDelete(_ context.Context, _ *modelhubv1alpha1.ClusterModelPool) (admission.Warnings, error) {
+func (v *ClusterModelPoolValidator) ValidateDelete(_ context.Context, _ *modeldockv1alpha1.ClusterModelPool) (admission.Warnings, error) {
 	return nil, nil
 }
 
-func validatePool(p *modelhubv1alpha1.ClusterModelPool) error {
+func validatePool(p *modeldockv1alpha1.ClusterModelPool) error {
 	purpose := p.EffectivePurpose()
-	if purpose != modelhubv1alpha1.PoolPurposePublic && purpose != modelhubv1alpha1.PoolPurposeTenantManaged {
+	if purpose != modeldockv1alpha1.PoolPurposePublic && purpose != modeldockv1alpha1.PoolPurposeTenantManaged {
 		return fmt.Errorf("spec.purpose %q is not supported", p.Spec.Purpose)
 	}
 	if p.Spec.NamespaceSelector != nil {
@@ -117,7 +117,7 @@ func validatePool(p *modelhubv1alpha1.ClusterModelPool) error {
 	return nil
 }
 
-func validateCSISource(c *modelhubv1alpha1.CSIPoolSource, purpose modelhubv1alpha1.PoolPurpose) error {
+func validateCSISource(c *modeldockv1alpha1.CSIPoolSource, purpose modeldockv1alpha1.PoolPurpose) error {
 	if naming.UnknownPlaceholder(c.VolumeHandleTemplate) {
 		return fmt.Errorf("spec.source.csi.volumeHandleTemplate %q: only {pool} and {namespace} are supported", c.VolumeHandleTemplate)
 	}
@@ -127,7 +127,7 @@ func validateCSISource(c *modelhubv1alpha1.CSIPoolSource, purpose modelhubv1alph
 	if c.NodeStageSecretRef != nil && (c.NodeStageSecretRef.Name == "" || c.NodeStageSecretRef.Namespace == "") {
 		return fmt.Errorf("spec.source.csi.nodeStageSecretRef must specify both name and namespace")
 	}
-	if purpose != modelhubv1alpha1.PoolPurposeTenantManaged {
+	if purpose != modeldockv1alpha1.PoolPurposeTenantManaged {
 		return nil
 	}
 	hasNSIsolation := false
@@ -145,11 +145,11 @@ func validateCSISource(c *modelhubv1alpha1.CSIPoolSource, purpose modelhubv1alph
 	return nil
 }
 
-func validateNFSSource(nfs *modelhubv1alpha1.NFSPoolSource, purpose modelhubv1alpha1.PoolPurpose) error {
+func validateNFSSource(nfs *modeldockv1alpha1.NFSPoolSource, purpose modeldockv1alpha1.PoolPurpose) error {
 	if strings.TrimSpace(nfs.Server) == "" {
 		return fmt.Errorf("spec.source.nfs.server must not be empty")
 	}
-	if purpose == modelhubv1alpha1.PoolPurposeTenantManaged {
+	if purpose == modeldockv1alpha1.PoolPurposeTenantManaged {
 		if !strings.Contains(nfs.Path, "{namespace}") {
 			return fmt.Errorf("TenantManaged NFS pool spec.source.nfs.path %q must contain {namespace} to isolate tenant storage roots", nfs.Path)
 		}

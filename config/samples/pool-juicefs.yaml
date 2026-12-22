@@ -1,6 +1,6 @@
 # Public model pool on JuiceFS (static volume). Each namespace gets its own
 # mount pod per node, so size node memory and cache disks accordingly.
-apiVersion: modelhub.scclabs.dev/v1alpha1
+apiVersion: modeldock.scclabs.dev/v1alpha1
 kind: ClusterModelPool
 metadata:
   name: public-jfs
@@ -8,13 +8,13 @@ spec:
   capacity: 200Ti
   namespaceSelector:
     matchLabels:
-      modelhub.scclabs.dev/enabled: "true"
+      modeldock.scclabs.dev/enabled: "true"
   source:
     csi:
       driver: csi.juicefs.com
-      volumeHandleTemplate: "modelhub-{pool}-{namespace}"
+      volumeHandleTemplate: "modeldock-{pool}-{namespace}"
       volumeAttributes:
-        subdir: /allflash/modelhub/public/published
+        subdir: /allflash/modeldock/public/published
       nodePublishSecretRef:
         name: juicefs-public-readonly
-        namespace: modelhub-system
+        namespace: modeldock-system

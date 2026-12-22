@@ -52,7 +52,7 @@ type ModelSpec struct {
 
 	// poolRef names the TenantManaged ClusterModelPool holding this tenant's weights. Immutable.
 	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=49
+	// +kubebuilder:validation:MaxLength=48
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="poolRef is immutable"
 	// +required
 	PoolRef string `json:"poolRef"`

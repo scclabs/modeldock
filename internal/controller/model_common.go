@@ -26,25 +26,25 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
-	"github.com/scclabs/modelhub/internal/metrics"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
+	"github.com/scclabs/modeldock/internal/metrics"
 )
 
 func summarizeModelVersions(
-	kind modelhubv1alpha1.MountKind,
+	kind modeldockv1alpha1.MountKind,
 	metricName, poolRef string,
-	versions []modelhubv1alpha1.ModelVersion,
+	versions []modeldockv1alpha1.ModelVersion,
 ) int32 {
 	var ready int32
-	stateCounts := map[modelhubv1alpha1.ModelVersionState]int{
-		modelhubv1alpha1.VersionStatePreparing:  0,
-		modelhubv1alpha1.VersionStateReady:      0,
-		modelhubv1alpha1.VersionStateDeprecated: 0,
+	stateCounts := map[modeldockv1alpha1.ModelVersionState]int{
+		modeldockv1alpha1.VersionStatePreparing:  0,
+		modeldockv1alpha1.VersionStateReady:      0,
+		modeldockv1alpha1.VersionStateDeprecated: 0,
 	}
 	for i := range versions {
 		st := versions[i].State
 		if st == "" {
-			st = modelhubv1alpha1.VersionStatePreparing
+			st = modeldockv1alpha1.VersionStatePreparing
 		}
 		stateCounts[st]++
 		if versions[i].Mountable() {
@@ -61,12 +61,12 @@ func resolvePoolCondition(
 	ctx context.Context,
 	c client.Reader,
 	poolRef string,
-	expectedPurpose modelhubv1alpha1.PoolPurpose,
+	expectedPurpose modeldockv1alpha1.PoolPurpose,
 	wrongPurposeReason string,
 	gen int64,
 ) (metav1.Condition, error) {
-	cond := metav1.Condition{Type: modelhubv1alpha1.ModelConditionPoolResolved, ObservedGeneration: gen}
-	pool := &modelhubv1alpha1.ClusterModelPool{}
+	cond := metav1.Condition{Type: modeldockv1alpha1.ModelConditionPoolResolved, ObservedGeneration: gen}
+	pool := &modeldockv1alpha1.ClusterModelPool{}
 	err := c.Get(ctx, types.NamespacedName{Name: poolRef}, pool)
 	switch {
 	case apierrors.IsNotFound(err):
@@ -90,24 +90,24 @@ func resolveBaseModelCondition(
 	ctx context.Context,
 	c client.Reader,
 	namespace string,
-	artType modelhubv1alpha1.ArtifactType,
-	ref *modelhubv1alpha1.ModelReference,
+	artType modeldockv1alpha1.ArtifactType,
+	ref *modeldockv1alpha1.ModelReference,
 	gen int64,
 ) (metav1.Condition, error) {
-	cond := metav1.Condition{Type: modelhubv1alpha1.ModelConditionBaseModelResolved, ObservedGeneration: gen}
-	if artType == modelhubv1alpha1.ArtifactTypeFullWeight || ref == nil {
+	cond := metav1.Condition{Type: modeldockv1alpha1.ModelConditionBaseModelResolved, ObservedGeneration: gen}
+	if artType == modeldockv1alpha1.ArtifactTypeFullWeight || ref == nil {
 		cond.Status, cond.Reason, cond.Message = metav1.ConditionTrue, "NotApplicable", ""
 		return cond, nil
 	}
 
 	var (
 		baseKind    = ref.EffectiveKind()
-		baseArtType modelhubv1alpha1.ArtifactType
-		baseVer     modelhubv1alpha1.ModelVersion
+		baseArtType modeldockv1alpha1.ArtifactType
+		baseVer     modeldockv1alpha1.ModelVersion
 		foundVer    bool
 	)
-	if baseKind == modelhubv1alpha1.MountKindModel && namespace != "" {
-		base := &modelhubv1alpha1.Model{}
+	if baseKind == modeldockv1alpha1.MountKindModel && namespace != "" {
+		base := &modeldockv1alpha1.Model{}
 		err := c.Get(ctx, types.NamespacedName{Namespace: namespace, Name: ref.Name}, base)
 		if apierrors.IsNotFound(err) {
 			cond.Status, cond.Reason = metav1.ConditionFalse, reasonBaseModelNotFound
@@ -120,7 +120,7 @@ func resolveBaseModelCondition(
 		baseArtType = base.EffectiveArtifactType()
 		baseVer, foundVer = base.FindVersion(ref.Version)
 	} else {
-		base := &modelhubv1alpha1.ClusterModel{}
+		base := &modeldockv1alpha1.ClusterModel{}
 		err := c.Get(ctx, types.NamespacedName{Name: ref.Name}, base)
 		if apierrors.IsNotFound(err) {
 			cond.Status, cond.Reason = metav1.ConditionFalse, reasonBaseModelNotFound
@@ -134,7 +134,7 @@ func resolveBaseModelCondition(
 		baseVer, foundVer = base.FindVersion(ref.Version)
 	}
 
-	if baseArtType != modelhubv1alpha1.ArtifactTypeFullWeight {
+	if baseArtType != modeldockv1alpha1.ArtifactTypeFullWeight {
 		cond.Status, cond.Reason = metav1.ConditionFalse, reasonBaseModelNotFullWeight
 		cond.Message = fmt.Sprintf("base %s %q is a %s, not FullWeight", baseKind, ref.Name, baseArtType)
 		return cond, nil
@@ -153,7 +153,7 @@ func resolveBaseModelCondition(
 }
 
 func buildReadyCondition(gen int64, ready int32, poolCond, baseCond metav1.Condition) metav1.Condition {
-	readyCond := metav1.Condition{Type: modelhubv1alpha1.ModelConditionReady, ObservedGeneration: gen}
+	readyCond := metav1.Condition{Type: modeldockv1alpha1.ModelConditionReady, ObservedGeneration: gen}
 	switch {
 	case poolCond.Status != metav1.ConditionTrue:
 		readyCond.Status, readyCond.Reason, readyCond.Message = metav1.ConditionFalse, poolCond.Reason, poolCond.Message

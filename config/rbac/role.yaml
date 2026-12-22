@@ -55,7 +55,7 @@ rules:
   - create
   - patch
 - apiGroups:
-  - modelhub.scclabs.dev
+  - modeldock.scclabs.dev
   resources:
   - clustermodelpools
   - modelsyncjobs
@@ -67,14 +67,14 @@ rules:
   - update
   - watch
 - apiGroups:
-  - modelhub.scclabs.dev
+  - modeldock.scclabs.dev
   resources:
   - clustermodelpools/finalizers
   - modelwarmups/finalizers
   verbs:
   - update
 - apiGroups:
-  - modelhub.scclabs.dev
+  - modeldock.scclabs.dev
   resources:
   - clustermodelpools/status
   - clustermodels/status
@@ -86,7 +86,7 @@ rules:
   - patch
   - update
 - apiGroups:
-  - modelhub.scclabs.dev
+  - modeldock.scclabs.dev
   resources:
   - clustermodels
   verbs:
@@ -97,7 +97,7 @@ rules:
   - update
   - watch
 - apiGroups:
-  - modelhub.scclabs.dev
+  - modeldock.scclabs.dev
   resources:
   - models
   verbs:

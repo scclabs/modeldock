@@ -6,7 +6,7 @@ metadata:
   name: train-worker-0
   namespace: ws-demo
   annotations:
-    modelhub.scclabs.dev/mounts: |
+    modeldock.scclabs.dev/mounts: |
       [{"name": "qwen3-32b-instruct", "version": "v1", "mountPath": "/models/base"}]
 spec:
   containers:

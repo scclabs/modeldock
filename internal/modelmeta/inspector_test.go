@@ -24,8 +24,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
-	"github.com/scclabs/modelhub/internal/modelmeta"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
+	"github.com/scclabs/modeldock/internal/modelmeta"
 )
 
 // BuildValidSafetensors creates a minimal valid .safetensors binary blob with tensor metadata.
@@ -83,7 +83,7 @@ func TestInspectDirFullModelAndSecurity(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := modelmeta.InspectDir(dir, modelhubv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{})
+	res, err := modelmeta.InspectDir(dir, modeldockv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{})
 	if err != nil {
 		t.Fatalf("InspectDir failed: %v", err)
 	}
@@ -109,7 +109,7 @@ func TestInspectDirFullModelAndSecurity(t *testing.T) {
 	}
 	_, err = modelmeta.InspectDir(
 		dir,
-		modelhubv1alpha1.ArtifactTypeFullWeight,
+		modeldockv1alpha1.ArtifactTypeFullWeight,
 		modelmeta.InspectOptions{AllowUnsafeFormats: false},
 	)
 	if err == nil {
@@ -117,7 +117,7 @@ func TestInspectDirFullModelAndSecurity(t *testing.T) {
 	}
 	resAllow, err := modelmeta.InspectDir(
 		dir,
-		modelhubv1alpha1.ArtifactTypeFullWeight,
+		modeldockv1alpha1.ArtifactTypeFullWeight,
 		modelmeta.InspectOptions{AllowUnsafeFormats: true},
 	)
 	if err != nil || !resAllow.UnsafeSerialization {
@@ -131,7 +131,7 @@ func TestInspectDirFullModelAndSecurity(t *testing.T) {
 	if err := os.Symlink(outsideFile, filepath.Join(dir, "escape.json")); err != nil {
 		t.Fatal(err)
 	}
-	_, err = modelmeta.InspectDir(dir, modelhubv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{})
+	_, err = modelmeta.InspectDir(dir, modeldockv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{})
 	if err == nil {
 		t.Fatalf("expected InspectDir to block symlink escaping root")
 	}
@@ -148,13 +148,13 @@ func TestInspectDirStrictRejectsTrainingStates(t *testing.T) {
 	write("model.safetensors", BuildValidSafetensors(t, "w", "BF16", []int64{4}, 8))
 	write("optimizer.pt", []byte("state"))
 
-	if _, err := modelmeta.InspectDir(dir, modelhubv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{}); err != nil {
+	if _, err := modelmeta.InspectDir(dir, modeldockv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{}); err != nil {
 		t.Fatalf("lenient inspection should skip training states: %v", err)
 	}
-	if _, err := modelmeta.InspectDir(dir, modelhubv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{Strict: true}); err == nil {
+	if _, err := modelmeta.InspectDir(dir, modeldockv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{Strict: true}); err == nil {
 		t.Fatal("strict inspection must reject optimizer.pt")
 	}
-	_, err := modelmeta.InspectDir(dir, modelhubv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{
+	_, err := modelmeta.InspectDir(dir, modeldockv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{
 		Strict: true, IncludeTrainingStates: true, AllowUnsafeFormats: true,
 	})
 	if err != nil {
@@ -209,7 +209,7 @@ func TestInspectDirInternalSymlinksUseTargetStat(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := modelmeta.InspectDir(dir, modelhubv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{})
+	res, err := modelmeta.InspectDir(dir, modeldockv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{})
 	if err != nil {
 		t.Fatalf("InspectDir failed: %v", err)
 	}
@@ -266,7 +266,7 @@ func TestInspectDirQwen4NestedMultimodalConfig(t *testing.T) {
 	}
 	write("model.safetensors.index.json", `{"weight_map":{"model.embed_tokens.weight":"model-00001-of-00001.safetensors"}}`)
 
-	res, err := modelmeta.InspectDir(dir, modelhubv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{Strict: true})
+	res, err := modelmeta.InspectDir(dir, modeldockv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{Strict: true})
 	if err != nil {
 		t.Fatalf("InspectDir failed: %v", err)
 	}
@@ -345,7 +345,7 @@ func TestParseModelConfigJSONNestedAndDtypeFallbacks(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			sp := &modelhubv1alpha1.ServingProfile{}
+			sp := &modeldockv1alpha1.ServingProfile{}
 			modelmeta.ParseModelConfigJSON([]byte(tc.raw), sp)
 			if sp.Architecture != tc.wantArch {
 				t.Errorf("Architecture = %q, want %q", sp.Architecture, tc.wantArch)
@@ -379,7 +379,7 @@ func TestPopulateMetadataTrustRemoteCodeDetection(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "model.safetensors"), BuildValidSafetensors(t, "w", "BF16", []int64{8}, 16), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		res, err := modelmeta.InspectDir(dir, modelhubv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{})
+		res, err := modelmeta.InspectDir(dir, modeldockv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{})
 		if err != nil {
 			t.Fatalf("InspectDir failed: %v", err)
 		}
@@ -400,7 +400,7 @@ func TestPopulateMetadataTrustRemoteCodeDetection(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "model.safetensors"), BuildValidSafetensors(t, "w", "BF16", []int64{8}, 16), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			res, err := modelmeta.InspectDir(dir, modelhubv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{})
+			res, err := modelmeta.InspectDir(dir, modeldockv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{})
 			if err != nil {
 				t.Fatalf("InspectDir failed: %v", err)
 			}
@@ -416,7 +416,7 @@ func TestPopulateMetadataTrustRemoteCodeDetection(t *testing.T) {
 			t.Fatal(err)
 		}
 		res := &modelmeta.InspectionResult{}
-		if err := modelmeta.PopulateMetadataFromDir(dir, modelhubv1alpha1.ArtifactTypeFullWeight, res); err != nil {
+		if err := modelmeta.PopulateMetadataFromDir(dir, modeldockv1alpha1.ArtifactTypeFullWeight, res); err != nil {
 			t.Fatalf("PopulateMetadataFromDir failed: %v", err)
 		}
 		if !res.ServingProfile.RequiresTrustRemoteCode {
@@ -435,7 +435,7 @@ func TestPopulateMetadataTrustRemoteCodeDetection(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "model.safetensors"), BuildValidSafetensors(t, "w", "BF16", []int64{8}, 16), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		res, err := modelmeta.InspectDir(dir, modelhubv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{})
+		res, err := modelmeta.InspectDir(dir, modeldockv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{})
 		if err != nil {
 			t.Fatalf("InspectDir failed: %v", err)
 		}

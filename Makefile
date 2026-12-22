@@ -1,10 +1,10 @@
 # Image URL to use all building/pushing image targets
-IMG ?= ghcr.io/scclabs/modelhub:dev
+IMG ?= ghcr.io/scclabs/modeldock:dev
 # YEAR defines the year value used for substituting the YEAR placeholder in the boilerplate header.
 YEAR ?= $(shell date +%Y)
-HELM_CHART ?= charts/modelhub
-HELM_RELEASE ?= modelhub
-HELM_NAMESPACE ?= modelhub-system
+HELM_CHART ?= charts/modeldock
+HELM_RELEASE ?= modeldock
+HELM_NAMESPACE ?= modeldock-system
 
 ifeq (,$(shell go env GOBIN))
 GOBIN=$(shell go env GOPATH)/bin
@@ -54,7 +54,7 @@ test: manifests generate fmt vet setup-envtest ## Run unit and envtest tests.
 	KUBEBUILDER_ASSETS="$(shell "$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" go test ./... -coverprofile cover.out
 
 .PHONY: test-e2e
-test-e2e: ## Run the e2e suite against the current kube context (modelhub must be installed; see README.md).
+test-e2e: ## Run the e2e suite against the current kube context (modeldock must be installed; see README.md).
 	hack/e2e/run.sh
 
 .PHONY: lint
@@ -77,10 +77,10 @@ helm-lint: ## Lint and render the Helm chart.
 ##@ Build
 
 .PHONY: build
-build: manifests generate fmt vet ## Build manager, modelhub-publish and kubectl-modelhub binaries.
+build: manifests generate fmt vet ## Build manager, modeldock-publish and kubectl-modeldock binaries.
 	go build -o bin/manager ./cmd/main.go
-	go build -o bin/modelhub-publish ./cmd/modelhub-publish
-	go build -o bin/kubectl-modelhub ./cmd/kubectl-modelhub
+	go build -o bin/modeldock-publish ./cmd/modeldock-publish
+	go build -o bin/kubectl-modeldock ./cmd/kubectl-modeldock
 
 .PHONY: run
 run: manifests generate fmt vet ## Run the manager from your host (webhooks disabled).

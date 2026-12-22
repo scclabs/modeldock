@@ -14,9 +14,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package v1alpha1 contains API Schema definitions for the modelhub v1alpha1 API group.
+// Package v1alpha1 contains API Schema definitions for the modeldock v1alpha1 API group.
 // +kubebuilder:object:generate=true
-// +groupName=modelhub.scclabs.dev
+// +groupName=modeldock.scclabs.dev
 package v1alpha1
 
 import (
@@ -28,7 +28,7 @@ import (
 var (
 	// SchemeGroupVersion is group version used to register these objects.
 	// This name is used by applyconfiguration generators (e.g. controller-gen).
-	SchemeGroupVersion = schema.GroupVersion{Group: "modelhub.scclabs.dev", Version: "v1alpha1"}
+	SchemeGroupVersion = schema.GroupVersion{Group: "modeldock.scclabs.dev", Version: "v1alpha1"}
 
 	// GroupVersion is an alias for SchemeGroupVersion, for backward compatibility.
 	GroupVersion = SchemeGroupVersion

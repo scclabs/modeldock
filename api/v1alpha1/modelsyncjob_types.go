@@ -114,7 +114,7 @@ type SyncOptions struct {
 type ModelSyncJobSpec struct {
 	// poolRef names the target ClusterModelPool.
 	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=49
+	// +kubebuilder:validation:MaxLength=48
 	// +required
 	PoolRef string `json:"poolRef"`
 
@@ -141,7 +141,7 @@ type ModelSyncJobSpec struct {
 	// +optional
 	Category ModelCategory `json:"category,omitempty"`
 
-	// artifactType is passed to modelhub-publish.
+	// artifactType is passed to modeldock-publish.
 	// +kubebuilder:default=FullWeight
 	// +optional
 	ArtifactType ArtifactType `json:"artifactType,omitempty"`
@@ -162,7 +162,7 @@ type ModelSyncJobSpec struct {
 	// +required
 	RWVolumeSource corev1.VolumeSource `json:"rwVolumeSource"`
 
-	// image overrides the container image running modelhub-publish.
+	// image overrides the container image running modeldock-publish.
 	// +optional
 	Image string `json:"image,omitempty"`
 

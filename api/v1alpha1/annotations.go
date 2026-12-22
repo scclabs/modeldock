@@ -20,35 +20,35 @@ package v1alpha1
 // shape of MountRequest; they do not have to import this module.
 const (
 	// AnnotationMounts holds a JSON array of MountRequest.
-	AnnotationMounts = "modelhub.scclabs.dev/mounts"
+	AnnotationMounts = "modeldock.scclabs.dev/mounts"
 	// AnnotationInjected is set to "true" once the webhook has mutated a pod.
-	AnnotationInjected = "modelhub.scclabs.dev/injected"
+	AnnotationInjected = "modeldock.scclabs.dev/injected"
 	// AnnotationResolved records the resolved mounts (JSON array of ResolvedMount).
-	AnnotationResolved = "modelhub.scclabs.dev/resolved"
+	AnnotationResolved = "modeldock.scclabs.dev/resolved"
 	// AnnotationAcceptLicense accepts license terms for models with requireLicenseAcceptance.
 	// Value is "true" (accept all) or a comma-separated list of model names.
-	AnnotationAcceptLicense = "modelhub.scclabs.dev/accept-license"
+	AnnotationAcceptLicense = "modeldock.scclabs.dev/accept-license"
 )
 
 // Labels on managed shadow PVs, PVCs, Pods and Nodes.
 const (
-	LabelManaged   = "modelhub.scclabs.dev/managed"
-	LabelPool      = "modelhub.scclabs.dev/pool"
-	LabelTargetNS  = "modelhub.scclabs.dev/namespace"
-	LabelHasMounts = "modelhub.scclabs.dev/has-mounts"
+	LabelManaged   = "modeldock.scclabs.dev/managed"
+	LabelPool      = "modeldock.scclabs.dev/pool"
+	LabelTargetNS  = "modeldock.scclabs.dev/namespace"
+	LabelHasMounts = "modeldock.scclabs.dev/has-mounts"
 
 	// LabelWarmupPrefix is prefixed to a deterministic hash of model/version on warmed nodes.
-	LabelWarmupPrefix = "modelhub.scclabs.dev/warmed-"
+	LabelWarmupPrefix = "modeldock.scclabs.dev/warmed-"
 
 	// LabelManagedValue is the value of LabelManaged and LabelHasMounts.
 	LabelManagedValue = "true"
 )
 
 // FinalizerPoolProtection holds a pool until its shadow volumes are removed.
-const FinalizerPoolProtection = "modelhub.scclabs.dev/pool-protection"
+const FinalizerPoolProtection = "modeldock.scclabs.dev/pool-protection"
 
 // FinalizerWarmupCleanup removes warmup node labels when a ModelWarmup is deleted.
-const FinalizerWarmupCleanup = "modelhub.scclabs.dev/warmup-cleanup"
+const FinalizerWarmupCleanup = "modeldock.scclabs.dev/warmup-cleanup"
 
 // MountKind selects what a MountRequest refers to.
 type MountKind string
@@ -99,7 +99,7 @@ type ResolvedMount struct {
 	Version string `json:"version,omitempty"`
 	// ArtifactType is FullWeight, LoRAAdapter or DraftModel.
 	ArtifactType string `json:"artifactType,omitempty"`
-	// Digest is the content digest recorded by modelhub-publish.
+	// Digest is the content digest recorded by modeldock-publish.
 	Digest    string `json:"digest,omitempty"`
 	Pool      string `json:"pool"`
 	SubPath   string `json:"subPath,omitempty"`

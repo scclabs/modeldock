@@ -35,11 +35,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
 )
 
 const (
-	defaultPublishImage         = "ghcr.io/scclabs/modelhub:latest"
+	defaultPublishImage         = "ghcr.io/scclabs/modeldock:latest"
 	defaultMaxConcurrentPerPool = 2
 	defaultSyncJobBackoffLimit  = int32(5)
 	syncRequeueDelay            = 15 * time.Second
@@ -54,16 +54,16 @@ type ModelSyncJobReconciler struct {
 	MaxConcurrentPerPool int
 }
 
-// +kubebuilder:rbac:groups=modelhub.scclabs.dev,resources=modelsyncjobs,verbs=get;list;watch;update;patch
-// +kubebuilder:rbac:groups=modelhub.scclabs.dev,resources=modelsyncjobs/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=modelhub.scclabs.dev,resources=clustermodels,verbs=get;list;watch;create;update;patch
+// +kubebuilder:rbac:groups=modeldock.scclabs.dev,resources=modelsyncjobs,verbs=get;list;watch;update;patch
+// +kubebuilder:rbac:groups=modeldock.scclabs.dev,resources=modelsyncjobs/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=modeldock.scclabs.dev,resources=clustermodels,verbs=get;list;watch;create;update;patch
 // +kubebuilder:rbac:groups=batch,resources=jobs,verbs=get;list;watch;create;update;patch;delete
 
 // Reconcile drives a ModelSyncJob to completion by creating and watching a batch/v1 Job.
 func (r *ModelSyncJobReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	log := logf.FromContext(ctx)
 
-	syncJob := &modelhubv1alpha1.ModelSyncJob{}
+	syncJob := &modeldockv1alpha1.ModelSyncJob{}
 	if err := r.Get(ctx, req.NamespacedName, syncJob); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -71,13 +71,13 @@ func (r *ModelSyncJobReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		return ctrl.Result{}, nil
 	}
 	// Terminal phases do not re-run.
-	if syncJob.Status.Phase == modelhubv1alpha1.SyncPhaseSucceeded || syncJob.Status.Phase == modelhubv1alpha1.SyncPhaseFailed {
+	if syncJob.Status.Phase == modeldockv1alpha1.SyncPhaseSucceeded || syncJob.Status.Phase == modeldockv1alpha1.SyncPhaseFailed {
 		return ctrl.Result{}, nil
 	}
 	// S1: Restrict ModelSyncJob execution to the configured admin namespace when set.
 	if r.SyncNamespace != "" && syncJob.Namespace != r.SyncNamespace {
-		return ctrl.Result{}, r.setStatus(ctx, syncJob, modelhubv1alpha1.SyncPhaseFailed, "", "", metav1.Condition{
-			Type:    modelhubv1alpha1.SyncConditionReady,
+		return ctrl.Result{}, r.setStatus(ctx, syncJob, modeldockv1alpha1.SyncPhaseFailed, "", "", metav1.Condition{
+			Type:    modeldockv1alpha1.SyncConditionReady,
 			Status:  metav1.ConditionFalse,
 			Reason:  "ForbiddenNamespace",
 			Message: fmt.Sprintf("ModelSyncJob is only permitted in namespace %q", r.SyncNamespace),
@@ -85,11 +85,11 @@ func (r *ModelSyncJobReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	}
 
 	// Ensure target ClusterModelPool exists.
-	pool := &modelhubv1alpha1.ClusterModelPool{}
+	pool := &modeldockv1alpha1.ClusterModelPool{}
 	if err := r.Get(ctx, types.NamespacedName{Name: syncJob.Spec.PoolRef}, pool); err != nil {
 		if apierrors.IsNotFound(err) {
-			return ctrl.Result{}, r.setStatus(ctx, syncJob, modelhubv1alpha1.SyncPhaseFailed, "", "", metav1.Condition{
-				Type:    modelhubv1alpha1.SyncConditionReady,
+			return ctrl.Result{}, r.setStatus(ctx, syncJob, modeldockv1alpha1.SyncPhaseFailed, "", "", metav1.Condition{
+				Type:    modeldockv1alpha1.SyncConditionReady,
 				Status:  metav1.ConditionFalse,
 				Reason:  reasonPoolNotFound,
 				Message: fmt.Sprintf("ClusterModelPool %q not found", syncJob.Spec.PoolRef),
@@ -103,16 +103,16 @@ func (r *ModelSyncJobReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		return ctrl.Result{}, err
 	}
 	if mismatch != "" {
-		return ctrl.Result{}, r.setStatus(ctx, syncJob, modelhubv1alpha1.SyncPhaseFailed, "", "", metav1.Condition{
-			Type:    modelhubv1alpha1.SyncConditionReady,
+		return ctrl.Result{}, r.setStatus(ctx, syncJob, modeldockv1alpha1.SyncPhaseFailed, "", "", metav1.Condition{
+			Type:    modeldockv1alpha1.SyncConditionReady,
 			Status:  metav1.ConditionFalse,
 			Reason:  "PoolMismatch",
 			Message: mismatch,
 		})
 	}
 	if alreadyReady != nil {
-		return ctrl.Result{}, r.setStatus(ctx, syncJob, modelhubv1alpha1.SyncPhaseSucceeded, "", alreadyReady.Digest, metav1.Condition{
-			Type:    modelhubv1alpha1.SyncConditionReady,
+		return ctrl.Result{}, r.setStatus(ctx, syncJob, modeldockv1alpha1.SyncPhaseSucceeded, "", alreadyReady.Digest, metav1.Condition{
+			Type:    modeldockv1alpha1.SyncConditionReady,
 			Status:  metav1.ConditionTrue,
 			Reason:  "AlreadyPublished",
 			Message: fmt.Sprintf("ClusterModel %s version %s is already Ready", cm.Name, syncJob.Spec.Version),
@@ -135,8 +135,8 @@ func (r *ModelSyncJobReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		if running, err := r.runningSyncsForPool(ctx, syncJob.Namespace, syncJob.Spec.PoolRef, syncJob.Name); err != nil {
 			return ctrl.Result{}, err
 		} else if running >= maxConc {
-			if err := r.setStatus(ctx, syncJob, modelhubv1alpha1.SyncPhasePending, "", "", metav1.Condition{
-				Type:    modelhubv1alpha1.SyncConditionReady,
+			if err := r.setStatus(ctx, syncJob, modeldockv1alpha1.SyncPhasePending, "", "", metav1.Condition{
+				Type:    modeldockv1alpha1.SyncConditionReady,
 				Status:  metav1.ConditionFalse,
 				Reason:  "Queued",
 				Message: fmt.Sprintf("waiting for per-pool sync concurrency slot (%d/%d active)", running, maxConc),
@@ -153,8 +153,8 @@ func (r *ModelSyncJobReconciler) Reconcile(ctx context.Context, req ctrl.Request
 			return ctrl.Result{}, err
 		}
 		log.Info("Created ModelSyncJob batch Job", "job", job.Name, "model", syncJob.Spec.ModelName, "version", syncJob.Spec.Version)
-		return ctrl.Result{}, r.setStatus(ctx, syncJob, modelhubv1alpha1.SyncPhaseRunning, job.Name, "", metav1.Condition{
-			Type:    modelhubv1alpha1.SyncConditionReady,
+		return ctrl.Result{}, r.setStatus(ctx, syncJob, modeldockv1alpha1.SyncPhaseRunning, job.Name, "", metav1.Condition{
+			Type:    modeldockv1alpha1.SyncConditionReady,
 			Status:  metav1.ConditionFalse,
 			Reason:  "Running",
 			Message: fmt.Sprintf("Sync Job %s is running", job.Name),
@@ -178,15 +178,15 @@ func (r *ModelSyncJobReconciler) Reconcile(ctx context.Context, req ctrl.Request
 					digest = v.Digest
 				}
 			}
-			return ctrl.Result{}, r.setStatus(ctx, syncJob, modelhubv1alpha1.SyncPhaseSucceeded, job.Name, digest, metav1.Condition{
-				Type:    modelhubv1alpha1.SyncConditionReady,
+			return ctrl.Result{}, r.setStatus(ctx, syncJob, modeldockv1alpha1.SyncPhaseSucceeded, job.Name, digest, metav1.Condition{
+				Type:    modeldockv1alpha1.SyncConditionReady,
 				Status:  metav1.ConditionTrue,
 				Reason:  "Succeeded",
 				Message: fmt.Sprintf("Published %s/%s", syncJob.Spec.ModelName, syncJob.Spec.Version),
 			})
 		case batchv1.JobFailed:
-			return ctrl.Result{}, r.setStatus(ctx, syncJob, modelhubv1alpha1.SyncPhaseFailed, job.Name, "", metav1.Condition{
-				Type:    modelhubv1alpha1.SyncConditionReady,
+			return ctrl.Result{}, r.setStatus(ctx, syncJob, modeldockv1alpha1.SyncPhaseFailed, job.Name, "", metav1.Condition{
+				Type:    modeldockv1alpha1.SyncConditionReady,
 				Status:  metav1.ConditionFalse,
 				Reason:  "JobFailed",
 				Message: c.Message,
@@ -194,15 +194,15 @@ func (r *ModelSyncJobReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		}
 	}
 
-	return ctrl.Result{}, r.setStatus(ctx, syncJob, modelhubv1alpha1.SyncPhaseRunning, job.Name, "", metav1.Condition{
-		Type:    modelhubv1alpha1.SyncConditionReady,
+	return ctrl.Result{}, r.setStatus(ctx, syncJob, modeldockv1alpha1.SyncPhaseRunning, job.Name, "", metav1.Condition{
+		Type:    modeldockv1alpha1.SyncConditionReady,
 		Status:  metav1.ConditionFalse,
 		Reason:  "Running",
 		Message: fmt.Sprintf("Sync Job %s is running", job.Name),
 	})
 }
 
-func (r *ModelSyncJobReconciler) buildJob(sj *modelhubv1alpha1.ModelSyncJob, jobName string) *batchv1.Job {
+func (r *ModelSyncJobReconciler) buildJob(sj *modeldockv1alpha1.ModelSyncJob, jobName string) *batchv1.Job {
 	img := sj.Spec.Image
 	if img == "" {
 		img = r.DefaultImage
@@ -304,8 +304,8 @@ func (r *ModelSyncJobReconciler) buildJob(sj *modelhubv1alpha1.ModelSyncJob, job
 			Name:      jobName,
 			Namespace: sj.Namespace,
 			Labels: map[string]string{
-				modelhubv1alpha1.LabelManaged: modelhubv1alpha1.LabelManagedValue,
-				modelhubv1alpha1.LabelPool:    sj.Spec.PoolRef,
+				modeldockv1alpha1.LabelManaged: modeldockv1alpha1.LabelManagedValue,
+				modeldockv1alpha1.LabelPool:    sj.Spec.PoolRef,
 			},
 		},
 		Spec: batchv1.JobSpec{
@@ -345,9 +345,9 @@ func (r *ModelSyncJobReconciler) buildJob(sj *modelhubv1alpha1.ModelSyncJob, job
 
 func (r *ModelSyncJobReconciler) ensureTargetClusterModel(
 	ctx context.Context,
-	syncJob *modelhubv1alpha1.ModelSyncJob,
-) (*modelhubv1alpha1.ClusterModel, *modelhubv1alpha1.ModelVersion, string, error) {
-	cm := &modelhubv1alpha1.ClusterModel{}
+	syncJob *modeldockv1alpha1.ModelSyncJob,
+) (*modeldockv1alpha1.ClusterModel, *modeldockv1alpha1.ModelVersion, string, error) {
+	cm := &modeldockv1alpha1.ClusterModel{}
 	err := r.Get(ctx, types.NamespacedName{Name: syncJob.Spec.ModelName}, cm)
 	if apierrors.IsNotFound(err) {
 		displayName := syncJob.Spec.DisplayName
@@ -356,22 +356,22 @@ func (r *ModelSyncJobReconciler) ensureTargetClusterModel(
 		}
 		cat := syncJob.Spec.Category
 		if cat == "" {
-			cat = modelhubv1alpha1.CategoryLLM
+			cat = modeldockv1alpha1.CategoryLLM
 		}
 		artType := syncJob.Spec.ArtifactType
 		if artType == "" {
-			artType = modelhubv1alpha1.ArtifactTypeFullWeight
+			artType = modeldockv1alpha1.ArtifactTypeFullWeight
 		}
-		cm = &modelhubv1alpha1.ClusterModel{
+		cm = &modeldockv1alpha1.ClusterModel{
 			ObjectMeta: metav1.ObjectMeta{Name: syncJob.Spec.ModelName},
-			Spec: modelhubv1alpha1.ClusterModelSpec{
+			Spec: modeldockv1alpha1.ClusterModelSpec{
 				DisplayName:  displayName,
 				Category:     cat,
 				PoolRef:      syncJob.Spec.PoolRef,
 				ArtifactType: artType,
-				Versions: []modelhubv1alpha1.ModelVersion{{
+				Versions: []modeldockv1alpha1.ModelVersion{{
 					Version: syncJob.Spec.Version,
-					State:   modelhubv1alpha1.VersionStatePreparing,
+					State:   modeldockv1alpha1.VersionStatePreparing,
 				}},
 			},
 		}
@@ -386,21 +386,21 @@ func (r *ModelSyncJobReconciler) ensureTargetClusterModel(
 	if cm.Spec.PoolRef != syncJob.Spec.PoolRef {
 		return cm, nil, fmt.Sprintf("ClusterModel %s belongs to pool %q, not %q", cm.Name, cm.Spec.PoolRef, syncJob.Spec.PoolRef), nil
 	}
-	if existing, ok := cm.FindVersion(syncJob.Spec.Version); ok && existing.State == modelhubv1alpha1.VersionStateReady && syncJob.Status.JobName == "" {
+	if existing, ok := cm.FindVersion(syncJob.Spec.Version); ok && existing.State == modeldockv1alpha1.VersionStateReady && syncJob.Status.JobName == "" {
 		return cm, &existing, "", nil
 	}
 	return cm, nil, "", nil
 }
 
 func (r *ModelSyncJobReconciler) runningSyncsForPool(ctx context.Context, namespace, pool, selfName string) (int, error) {
-	list := &modelhubv1alpha1.ModelSyncJobList{}
+	list := &modeldockv1alpha1.ModelSyncJobList{}
 	if err := r.List(ctx, list, client.InNamespace(namespace)); err != nil {
 		return 0, err
 	}
 	n := 0
 	for i := range list.Items {
 		item := &list.Items[i]
-		if item.Name != selfName && item.Spec.PoolRef == pool && item.Status.Phase == modelhubv1alpha1.SyncPhaseRunning {
+		if item.Name != selfName && item.Spec.PoolRef == pool && item.Status.Phase == modeldockv1alpha1.SyncPhaseRunning {
 			n++
 		}
 	}
@@ -409,8 +409,8 @@ func (r *ModelSyncJobReconciler) runningSyncsForPool(ctx context.Context, namesp
 
 func (r *ModelSyncJobReconciler) setStatus(
 	ctx context.Context,
-	sj *modelhubv1alpha1.ModelSyncJob,
-	phase modelhubv1alpha1.SyncPhase,
+	sj *modeldockv1alpha1.ModelSyncJob,
+	phase modeldockv1alpha1.SyncPhase,
 	jobName, digest string,
 	cond metav1.Condition,
 ) error {
@@ -424,10 +424,10 @@ func (r *ModelSyncJobReconciler) setStatus(
 	if digest != "" {
 		sj.Status.Digest = digest
 	}
-	if sj.Status.StartedAt == nil && phase == modelhubv1alpha1.SyncPhaseRunning {
+	if sj.Status.StartedAt == nil && phase == modeldockv1alpha1.SyncPhaseRunning {
 		sj.Status.StartedAt = &now
 	}
-	if (phase == modelhubv1alpha1.SyncPhaseSucceeded || phase == modelhubv1alpha1.SyncPhaseFailed) && sj.Status.CompletedAt == nil {
+	if (phase == modeldockv1alpha1.SyncPhaseSucceeded || phase == modeldockv1alpha1.SyncPhaseFailed) && sj.Status.CompletedAt == nil {
 		sj.Status.CompletedAt = &now
 	}
 	cond.ObservedGeneration = sj.Generation
@@ -438,7 +438,7 @@ func (r *ModelSyncJobReconciler) setStatus(
 // SetupWithManager sets up the controller with the Manager.
 func (r *ModelSyncJobReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&modelhubv1alpha1.ModelSyncJob{}).
+		For(&modeldockv1alpha1.ModelSyncJob{}).
 		Owns(&batchv1.Job{}).
 		Named("modelsyncjob").
 		Complete(r)

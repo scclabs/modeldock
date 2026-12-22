@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package metrics registers and exposes modelhub Prometheus metrics.
+// Package metrics registers and exposes modeldock Prometheus metrics.
 package metrics
 
 import (
@@ -36,56 +36,56 @@ const (
 var (
 	// PoolProjectedNamespaces tracks Bound shadow PVCs per pool.
 	PoolProjectedNamespaces = prometheus.NewGaugeVec(prometheus.GaugeOpts{
-		Name: "modelhub_pool_projected_namespaces",
+		Name: "modeldock_pool_projected_namespaces",
 		Help: "Number of namespaces with a Bound shadow PVC for the pool.",
 	}, []string{labelPool})
 
 	// PoolFailedNamespaces tracks namespaces where projection failed per pool.
 	PoolFailedNamespaces = prometheus.NewGaugeVec(prometheus.GaugeOpts{
-		Name: "modelhub_pool_failed_namespaces",
+		Name: "modeldock_pool_failed_namespaces",
 		Help: "Number of namespaces where pool projection failed.",
 	}, []string{labelPool})
 
 	// PoolReady reports 1 when the pool Ready condition is True, 0 otherwise.
 	PoolReady = prometheus.NewGaugeVec(prometheus.GaugeOpts{
-		Name: "modelhub_pool_ready",
+		Name: "modeldock_pool_ready",
 		Help: "Whether the ClusterModelPool Ready condition is True (1) or False (0).",
 	}, []string{labelPool})
 
 	// ModelVersions counts model versions by kind, pool, category, artifact_type, and state.
 	ModelVersions = prometheus.NewGaugeVec(prometheus.GaugeOpts{
-		Name: "modelhub_model_versions",
+		Name: "modeldock_model_versions",
 		Help: "Number of versions declared on a model by state.",
 	}, []string{labelKind, labelModel, labelPool, "state"})
 
 	// ModelActivePods tracks non-terminated pods mounting each model version.
 	ModelActivePods = prometheus.NewGaugeVec(prometheus.GaugeOpts{
-		Name: "modelhub_model_active_pods",
+		Name: "modeldock_model_active_pods",
 		Help: "Number of active pods currently mounting a model version.",
 	}, []string{labelKind, labelModel, "version"})
 
 	// WebhookRequestsTotal counts admission webhook decisions.
 	WebhookRequestsTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
-		Name: "modelhub_webhook_requests_total",
+		Name: "modeldock_webhook_requests_total",
 		Help: "Total admission webhook requests processed by result and reason.",
 	}, []string{"webhook", "result", "reason"})
 
 	// WebhookDurationSeconds observes admission webhook latency.
 	WebhookDurationSeconds = prometheus.NewHistogramVec(prometheus.HistogramOpts{
-		Name:    "modelhub_webhook_duration_seconds",
+		Name:    "modeldock_webhook_duration_seconds",
 		Help:    "Duration of admission webhook handling in seconds.",
 		Buckets: prometheus.DefBuckets,
 	}, []string{"webhook"})
 
 	// ModelMountInjectionsTotal counts successful model mounts injected into pods.
 	ModelMountInjectionsTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
-		Name: "modelhub_model_mount_injections_total",
+		Name: "modeldock_model_mount_injections_total",
 		Help: "Total number of model mounts injected into pods.",
 	}, []string{labelPool, labelKind, labelModel, "version"})
 
 	// CertExpiryTimestampSeconds reports the NotAfter Unix timestamp of the webhook TLS cert.
 	CertExpiryTimestampSeconds = prometheus.NewGaugeVec(prometheus.GaugeOpts{
-		Name: "modelhub_cert_expiry_timestamp_seconds",
+		Name: "modeldock_cert_expiry_timestamp_seconds",
 		Help: "Unix timestamp when the webhook TLS certificate expires.",
 	}, []string{"secret"})
 )

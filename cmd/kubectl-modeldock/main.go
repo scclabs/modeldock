@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Command kubectl-modelhub is a kubectl plugin for inspecting models,
+// Command kubectl-modeldock is a kubectl plugin for inspecting models,
 // tracking pod usage, generating mount annotations and diagnosing pools.
 package main
 
@@ -40,16 +40,16 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
 )
 
 const usage = `Usage:
-  kubectl modelhub list          [--pool POOL] [--category CAT] [--ready-only] [-n NS]
-  kubectl modelhub describe      <model>[:version] [-n NS]
-  kubectl modelhub usage         <model>[:version] [-n NS]
-  kubectl modelhub mount-snippet <model>[:version] [--mount-path /models/base]
+  kubectl modeldock list          [--pool POOL] [--category CAT] [--ready-only] [-n NS]
+  kubectl modeldock describe      <model>[:version] [-n NS]
+  kubectl modeldock usage         <model>[:version] [-n NS]
+  kubectl modeldock mount-snippet <model>[:version] [--mount-path /models/base]
                                  [--lora NAME[:V]] [--inject-serving-env] [--kind ClusterModel|Model]
-  kubectl modelhub doctor        [pool]
+  kubectl modeldock doctor        [pool]
 `
 
 func main() {
@@ -78,7 +78,7 @@ func run(ctx context.Context, cmd string, args []string) error {
 	fs.StringVar(&mountPath, "mount-path", "/models/base", "mountPath for mount-snippet")
 	fs.StringVar(&lora, "lora", "", "optional LoRA adapter name[:version] for mount-snippet")
 	fs.BoolVar(&injectServingEnv, "inject-serving-env", false, "enable injectServingEnv in mount-snippet")
-	fs.StringVar(&kind, "kind", string(modelhubv1alpha1.MountKindClusterModel), "ClusterModel or Model")
+	fs.StringVar(&kind, "kind", string(modeldockv1alpha1.MountKindClusterModel), "ClusterModel or Model")
 	if err := fs.Parse(reorderFlags(args, fs)); err != nil {
 		return err
 	}
@@ -109,7 +109,7 @@ func run(ctx context.Context, cmd string, args []string) error {
 func runList(ctx context.Context, cl client.Client, pool, category, ns string, readyOnly bool) error {
 	tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
 	if ns != "" {
-		list := &modelhubv1alpha1.ModelList{}
+		list := &modeldockv1alpha1.ModelList{}
 		if err := cl.List(ctx, list, client.InNamespace(ns)); err != nil {
 			return err
 		}
@@ -132,7 +132,7 @@ func runList(ctx context.Context, cl client.Client, pool, category, ns string, r
 		return tw.Flush()
 	}
 
-	list := &modelhubv1alpha1.ClusterModelList{}
+	list := &modeldockv1alpha1.ClusterModelList{}
 	if err := cl.List(ctx, list); err != nil {
 		return err
 	}
@@ -170,13 +170,13 @@ func runDescribe(ctx context.Context, cl client.Client, args []string, ns string
 	}
 	name, ver := splitModelVersion(args[0])
 	var (
-		versions       []modelhubv1alpha1.ModelVersion
+		versions       []modeldockv1alpha1.ModelVersion
 		defaultVersion string
 		poolRef        string
-		artType        modelhubv1alpha1.ArtifactType
+		artType        modeldockv1alpha1.ArtifactType
 	)
 	if ns != "" {
-		m := &modelhubv1alpha1.Model{}
+		m := &modeldockv1alpha1.Model{}
 		if err := cl.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, m); err != nil {
 			return err
 		}
@@ -185,7 +185,7 @@ func runDescribe(ctx context.Context, cl client.Client, args []string, ns string
 		poolRef = m.Spec.PoolRef
 		artType = m.EffectiveArtifactType()
 	} else {
-		m := &modelhubv1alpha1.ClusterModel{}
+		m := &modeldockv1alpha1.ClusterModel{}
 		if err := cl.Get(ctx, types.NamespacedName{Name: name}, m); err != nil {
 			return err
 		}
@@ -227,7 +227,7 @@ func runUsage(ctx context.Context, cl client.Client, args []string, ns string) e
 	name, ver := splitModelVersion(args[0])
 	pods := &corev1.PodList{}
 	opts := []client.ListOption{
-		client.MatchingLabels{modelhubv1alpha1.LabelHasMounts: modelhubv1alpha1.LabelManagedValue},
+		client.MatchingLabels{modeldockv1alpha1.LabelHasMounts: modeldockv1alpha1.LabelManagedValue},
 	}
 	if ns != "" {
 		opts = append(opts, client.InNamespace(ns))
@@ -239,11 +239,11 @@ func runUsage(ctx context.Context, cl client.Client, args []string, ns string) e
 	_, _ = fmt.Fprintln(tw, "NAMESPACE\tPOD\tPHASE\tKIND\tVERSION\tMOUNT-PATH")
 	for i := range pods.Items {
 		p := &pods.Items[i]
-		raw := p.Annotations[modelhubv1alpha1.AnnotationResolved]
+		raw := p.Annotations[modeldockv1alpha1.AnnotationResolved]
 		if raw == "" {
 			continue
 		}
-		var resolved []modelhubv1alpha1.ResolvedMount
+		var resolved []modeldockv1alpha1.ResolvedMount
 		if err := json.Unmarshal([]byte(raw), &resolved); err != nil {
 			continue
 		}
@@ -267,8 +267,8 @@ func runMountSnippet(args []string, kind, mountPath, lora string, injectServingE
 		return errors.New("mount-snippet requires <model>[:version]")
 	}
 	name, ver := splitModelVersion(args[0])
-	reqs := []modelhubv1alpha1.MountRequest{{
-		Kind:             modelhubv1alpha1.MountKind(kind),
+	reqs := []modeldockv1alpha1.MountRequest{{
+		Kind:             modeldockv1alpha1.MountKind(kind),
 		Name:             name,
 		Version:          ver,
 		MountPath:        mountPath,
@@ -276,8 +276,8 @@ func runMountSnippet(args []string, kind, mountPath, lora string, injectServingE
 	}}
 	if lora != "" {
 		lName, lVer := splitModelVersion(lora)
-		reqs = append(reqs, modelhubv1alpha1.MountRequest{
-			Kind:      modelhubv1alpha1.MountKind(kind),
+		reqs = append(reqs, modeldockv1alpha1.MountRequest{
+			Kind:      modeldockv1alpha1.MountKind(kind),
 			Name:      lName,
 			Version:   lVer,
 			MountPath: "/models/lora-" + lName,
@@ -287,7 +287,7 @@ func runMountSnippet(args []string, kind, mountPath, lora string, injectServingE
 	if err != nil {
 		return err
 	}
-	fmt.Printf("metadata:\n  annotations:\n    %s: |\n      %s\n", modelhubv1alpha1.AnnotationMounts, string(data))
+	fmt.Printf("metadata:\n  annotations:\n    %s: |\n      %s\n", modeldockv1alpha1.AnnotationMounts, string(data))
 	return nil
 }
 
@@ -296,7 +296,7 @@ func runDoctor(ctx context.Context, cl client.Client, args []string) error {
 	if len(args) > 0 {
 		poolFilter = args[0]
 	}
-	pools := &modelhubv1alpha1.ClusterModelPoolList{}
+	pools := &modeldockv1alpha1.ClusterModelPoolList{}
 	if err := cl.List(ctx, pools); err != nil {
 		return err
 	}
@@ -306,7 +306,7 @@ func runDoctor(ctx context.Context, cl client.Client, args []string) error {
 		if poolFilter != "" && p.Name != poolFilter {
 			continue
 		}
-		ready := meta.FindStatusCondition(p.Status.Conditions, modelhubv1alpha1.PoolConditionReady)
+		ready := meta.FindStatusCondition(p.Status.Conditions, modeldockv1alpha1.PoolConditionReady)
 		status := "Unknown"
 		if ready != nil {
 			status = fmt.Sprintf("%s (%s)", ready.Status, ready.Reason)
@@ -319,7 +319,7 @@ func runDoctor(ctx context.Context, cl client.Client, args []string) error {
 	if err := cl.List(ctx, mwh); err == nil {
 		fmt.Println("\n=== Webhooks ===")
 		for i := range mwh.Items {
-			if strings.Contains(mwh.Items[i].Name, "modelhub") {
+			if strings.Contains(mwh.Items[i].Name, "modeldock") {
 				caLen := 0
 				if len(mwh.Items[i].Webhooks) > 0 {
 					caLen = len(mwh.Items[i].Webhooks[0].ClientConfig.CABundle)
@@ -331,7 +331,7 @@ func runDoctor(ctx context.Context, cl client.Client, args []string) error {
 	vwh := &admissionv1.ValidatingWebhookConfigurationList{}
 	if err := cl.List(ctx, vwh); err == nil {
 		for i := range vwh.Items {
-			if strings.Contains(vwh.Items[i].Name, "modelhub") {
+			if strings.Contains(vwh.Items[i].Name, "modeldock") {
 				caLen := 0
 				if len(vwh.Items[i].Webhooks) > 0 {
 					caLen = len(vwh.Items[i].Webhooks[0].ClientConfig.CABundle)
@@ -351,7 +351,7 @@ func splitModelVersion(s string) (string, string) {
 }
 
 // reorderFlags moves flag arguments before positional arguments so users can write
-// either "kubectl modelhub usage -n ns model" or "kubectl modelhub usage model -n ns".
+// either "kubectl modeldock usage -n ns model" or "kubectl modeldock usage model -n ns".
 func reorderFlags(args []string, fs *flag.FlagSet) []string {
 	var flags, pos []string
 	for i := 0; i < len(args); i++ {
@@ -383,7 +383,7 @@ func reorderFlags(args []string, fs *flag.FlagSet) []string {
 func newClient() (client.Client, error) {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
-	utilruntime.Must(modelhubv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(modeldockv1alpha1.AddToScheme(scheme))
 	cfg, err := ctrl.GetConfig()
 	if err != nil {
 		return nil, err

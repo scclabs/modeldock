@@ -25,8 +25,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
-	"github.com/scclabs/modelhub/internal/modelmeta"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
+	"github.com/scclabs/modeldock/internal/modelmeta"
 )
 
 func buildLargeHeaderSafetensors(b *testing.B, numTensors int) []byte {
@@ -72,7 +72,7 @@ func BenchmarkInspectDir(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		if _, err := modelmeta.InspectDir(dir, modelhubv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{Strict: true}); err != nil {
+		if _, err := modelmeta.InspectDir(dir, modeldockv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{Strict: true}); err != nil {
 			b.Fatalf("InspectDir: %v", err)
 		}
 	}

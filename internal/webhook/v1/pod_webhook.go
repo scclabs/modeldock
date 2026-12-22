@@ -39,17 +39,17 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
-	"github.com/scclabs/modelhub/internal/metrics"
-	"github.com/scclabs/modelhub/internal/mounts"
-	"github.com/scclabs/modelhub/internal/naming"
-	"github.com/scclabs/modelhub/internal/selection"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
+	"github.com/scclabs/modeldock/internal/metrics"
+	"github.com/scclabs/modeldock/internal/mounts"
+	"github.com/scclabs/modeldock/internal/naming"
+	"github.com/scclabs/modeldock/internal/selection"
 )
 
 // PodMutatorPath is where the pod webhook is served.
 const PodMutatorPath = "/mutate--v1-pod"
 
-// kindPoolRoot marks the pseudo entry that only carries MODELHUB_MODELS_DIR
+// kindPoolRoot marks the pseudo entry that only carries MODELDOCK_MODELS_DIR
 // for a "*" pool mount; it is never recorded in the resolved annotation.
 const kindPoolRoot = "PoolRoot"
 
@@ -66,7 +66,7 @@ func SetupPodWebhookWithManager(mgr ctrl.Manager, excluded selection.Excluded, w
 	return nil
 }
 
-// +kubebuilder:webhook:path=/mutate--v1-pod,mutating=true,failurePolicy=fail,sideEffects=None,groups="",resources=pods,verbs=create,versions=v1,name=pod-mutator.modelhub.scclabs.dev,admissionReviewVersions=v1,reinvocationPolicy=Never
+// +kubebuilder:webhook:path=/mutate--v1-pod,mutating=true,failurePolicy=fail,sideEffects=None,groups="",resources=pods,verbs=create,versions=v1,name=pod-mutator.modeldock.scclabs.dev,admissionReviewVersions=v1,reinvocationPolicy=Never
 
 // PodMutator injects model volumes, mounts and env into annotated pods.
 // It never creates objects: a pod whose shadow claim is not there yet stays
@@ -80,12 +80,12 @@ type PodMutator struct {
 
 // entry is one resolved volumeMount.
 type entry struct {
-	resolved       modelhubv1alpha1.ResolvedMount
+	resolved       modeldockv1alpha1.ResolvedMount
 	env            string
 	extraEnv       []corev1.EnvVar
 	model          string
-	modelKind      modelhubv1alpha1.MountKind
-	baseRef        *modelhubv1alpha1.ModelReference
+	modelKind      modeldockv1alpha1.MountKind
+	baseRef        *modeldockv1alpha1.ModelReference
 	containers     []string
 	warmupLabelKey string
 }
@@ -104,15 +104,15 @@ func (m *PodMutator) Handle(ctx context.Context, req admission.Request) admissio
 	}
 	// Never trust pre-populated output annotations on Pod creation; doing so
 	// would let a tenant bypass mount validation and read-only enforcement.
-	if _, forged := pod.Annotations[modelhubv1alpha1.AnnotationInjected]; forged {
+	if _, forged := pod.Annotations[modeldockv1alpha1.AnnotationInjected]; forged {
 		metrics.WebhookRequestsTotal.WithLabelValues("pod-mutator", "denied", "forged_annotation").Inc()
-		return admission.Denied(fmt.Sprintf("annotation %s is reserved and cannot be set on pod creation", modelhubv1alpha1.AnnotationInjected))
+		return admission.Denied(fmt.Sprintf("annotation %s is reserved and cannot be set on pod creation", modeldockv1alpha1.AnnotationInjected))
 	}
-	if _, forged := pod.Annotations[modelhubv1alpha1.AnnotationResolved]; forged {
+	if _, forged := pod.Annotations[modeldockv1alpha1.AnnotationResolved]; forged {
 		metrics.WebhookRequestsTotal.WithLabelValues("pod-mutator", "denied", "forged_annotation").Inc()
-		return admission.Denied(fmt.Sprintf("annotation %s is reserved and cannot be set on pod creation", modelhubv1alpha1.AnnotationResolved))
+		return admission.Denied(fmt.Sprintf("annotation %s is reserved and cannot be set on pod creation", modeldockv1alpha1.AnnotationResolved))
 	}
-	raw, ok := pod.Annotations[modelhubv1alpha1.AnnotationMounts]
+	raw, ok := pod.Annotations[modeldockv1alpha1.AnnotationMounts]
 	if !ok {
 		return admission.Allowed("")
 	}
@@ -171,7 +171,7 @@ func (m *PodMutator) resolve(ctx context.Context, namespace, raw string, podAnno
 		return nil, nil, deny("%v", err)
 	}
 	if namespace == "" || m.Excluded.Has(namespace) {
-		return nil, nil, deny("namespace %q is excluded from modelhub mounts", namespace)
+		return nil, nil, deny("namespace %q is excluded from modeldock mounts", namespace)
 	}
 	ns := &corev1.Namespace{}
 	if err := m.Client.Get(ctx, types.NamespacedName{Name: namespace}, ns); err != nil {
@@ -184,7 +184,7 @@ func (m *PodMutator) resolve(ctx context.Context, namespace, raw string, podAnno
 	)
 	for _, r := range reqs {
 		switch {
-		case r.Name != "" && r.Kind == modelhubv1alpha1.MountKindModel:
+		case r.Name != "" && r.Kind == modeldockv1alpha1.MountKindModel:
 			e, warns, err := m.resolveNamespacedModel(ctx, ns, r)
 			if err != nil {
 				return nil, nil, err
@@ -198,19 +198,19 @@ func (m *PodMutator) resolve(ctx context.Context, namespace, raw string, podAnno
 			}
 			warnings = append(warnings, warns...)
 			entries = append(entries, e)
-		case r.Pool == modelhubv1alpha1.PoolWildcard:
+		case r.Pool == modeldockv1alpha1.PoolWildcard:
 			es, err := m.resolveAllPools(ctx, ns, r)
 			if err != nil {
 				return nil, nil, err
 			}
 			entries = append(entries, es...)
 		default:
-			pool, err := m.usablePool(ctx, ns, r.Pool, modelhubv1alpha1.PoolPurposePublic)
+			pool, err := m.usablePool(ctx, ns, r.Pool, modeldockv1alpha1.PoolPurposePublic)
 			if err != nil {
 				return nil, nil, err
 			}
 			entries = append(entries, entry{
-				resolved:   modelhubv1alpha1.ResolvedMount{Kind: "Pool", Pool: pool.Name, MountPath: r.MountPath},
+				resolved:   modeldockv1alpha1.ResolvedMount{Kind: "Pool", Pool: pool.Name, MountPath: r.MountPath},
 				env:        naming.PoolEnv(pool.Name),
 				containers: r.ContainerNames,
 			})
@@ -242,7 +242,7 @@ func checkBaseModels(entries []entry) ([]string, error) {
 		return nil, nil
 	}
 	type modelKey struct {
-		kind modelhubv1alpha1.MountKind
+		kind modeldockv1alpha1.MountKind
 		name string
 	}
 	mounted := make(map[modelKey]string, len(entries))
@@ -271,8 +271,8 @@ func checkBaseModels(entries []entry) ([]string, error) {
 	return warnings, nil
 }
 
-func (m *PodMutator) resolveModel(ctx context.Context, ns *corev1.Namespace, r modelhubv1alpha1.MountRequest, podAnnotations map[string]string) (entry, []string, error) {
-	cm := &modelhubv1alpha1.ClusterModel{}
+func (m *PodMutator) resolveModel(ctx context.Context, ns *corev1.Namespace, r modeldockv1alpha1.MountRequest, podAnnotations map[string]string) (entry, []string, error) {
+	cm := &modeldockv1alpha1.ClusterModel{}
 	if err := m.Client.Get(ctx, types.NamespacedName{Name: r.Name}, cm); err != nil {
 		if apierrors.IsNotFound(err) {
 			return entry{}, nil, deny("ClusterModel %q not found", r.Name)
@@ -296,12 +296,12 @@ func (m *PodMutator) resolveModel(ctx context.Context, ns *corev1.Namespace, r m
 	if !v.Mountable() {
 		return entry{}, nil, deny("ClusterModel %q version %q is %s and cannot be mounted yet", r.Name, version, v.State)
 	}
-	pool, err := m.usablePool(ctx, ns, cm.Spec.PoolRef, modelhubv1alpha1.PoolPurposePublic)
+	pool, err := m.usablePool(ctx, ns, cm.Spec.PoolRef, modeldockv1alpha1.PoolPurposePublic)
 	if err != nil {
 		return entry{}, nil, err
 	}
 	var warns []string
-	if v.State == modelhubv1alpha1.VersionStateDeprecated {
+	if v.State == modeldockv1alpha1.VersionStateDeprecated {
 		warns = append(warns, fmt.Sprintf("ClusterModel %q version %q is deprecated", r.Name, version))
 	}
 	if v.UnsafeSerialization {
@@ -312,27 +312,27 @@ func (m *PodMutator) resolveModel(ctx context.Context, ns *corev1.Namespace, r m
 		return entry{}, nil, deny("ClusterModel %q invalid subPath: %v", cm.Name, err)
 	}
 	e := entry{
-		resolved: modelhubv1alpha1.ResolvedMount{
-			Kind: string(modelhubv1alpha1.MountKindClusterModel), Name: cm.Name, Version: version,
+		resolved: modeldockv1alpha1.ResolvedMount{
+			Kind: string(modeldockv1alpha1.MountKindClusterModel), Name: cm.Name, Version: version,
 			ArtifactType: string(cm.EffectiveArtifactType()), Digest: v.Digest,
 			Pool: pool.Name, SubPath: subPath, MountPath: r.MountPath,
 		},
 		env:        naming.ModelEnv(cm.Name),
 		model:      cm.Name,
-		modelKind:  modelhubv1alpha1.MountKindClusterModel,
+		modelKind:  modeldockv1alpha1.MountKindClusterModel,
 		containers: r.ContainerNames,
 	}
 	if r.InjectServingEnv {
 		e.extraEnv = buildServingEnv(cm.Name, v)
 	}
-	if cm.EffectiveArtifactType() != modelhubv1alpha1.ArtifactTypeFullWeight {
+	if cm.EffectiveArtifactType() != modeldockv1alpha1.ArtifactTypeFullWeight {
 		e.baseRef = cm.Spec.BaseModelRef
 	}
 	return e, warns, nil
 }
 
-func (m *PodMutator) resolveNamespacedModel(ctx context.Context, ns *corev1.Namespace, r modelhubv1alpha1.MountRequest) (entry, []string, error) {
-	nm := &modelhubv1alpha1.Model{}
+func (m *PodMutator) resolveNamespacedModel(ctx context.Context, ns *corev1.Namespace, r modeldockv1alpha1.MountRequest) (entry, []string, error) {
+	nm := &modeldockv1alpha1.Model{}
 	if err := m.Client.Get(ctx, types.NamespacedName{Namespace: ns.Name, Name: r.Name}, nm); err != nil {
 		if apierrors.IsNotFound(err) {
 			return entry{}, nil, deny("Model %q not found in namespace %q", r.Name, ns.Name)
@@ -353,12 +353,12 @@ func (m *PodMutator) resolveNamespacedModel(ctx context.Context, ns *corev1.Name
 	if !v.Mountable() {
 		return entry{}, nil, deny("Model %q version %q is %s and cannot be mounted yet", r.Name, version, v.State)
 	}
-	pool, err := m.usablePool(ctx, ns, nm.Spec.PoolRef, modelhubv1alpha1.PoolPurposeTenantManaged)
+	pool, err := m.usablePool(ctx, ns, nm.Spec.PoolRef, modeldockv1alpha1.PoolPurposeTenantManaged)
 	if err != nil {
 		return entry{}, nil, err
 	}
 	var warns []string
-	if v.State == modelhubv1alpha1.VersionStateDeprecated {
+	if v.State == modeldockv1alpha1.VersionStateDeprecated {
 		warns = append(warns, fmt.Sprintf("Model %q version %q is deprecated", r.Name, version))
 	}
 	if v.UnsafeSerialization {
@@ -369,26 +369,26 @@ func (m *PodMutator) resolveNamespacedModel(ctx context.Context, ns *corev1.Name
 		return entry{}, nil, deny("Model %q invalid subPath: %v", nm.Name, err)
 	}
 	e := entry{
-		resolved: modelhubv1alpha1.ResolvedMount{
-			Kind: string(modelhubv1alpha1.MountKindModel), Name: nm.Name, Version: version,
+		resolved: modeldockv1alpha1.ResolvedMount{
+			Kind: string(modeldockv1alpha1.MountKindModel), Name: nm.Name, Version: version,
 			ArtifactType: string(nm.EffectiveArtifactType()), Digest: v.Digest,
 			Pool: pool.Name, SubPath: subPath, MountPath: r.MountPath,
 		},
 		env:        naming.ModelEnv(nm.Name),
 		model:      nm.Name,
-		modelKind:  modelhubv1alpha1.MountKindModel,
+		modelKind:  modeldockv1alpha1.MountKindModel,
 		containers: r.ContainerNames,
 	}
 	if r.InjectServingEnv {
 		e.extraEnv = buildServingEnv(nm.Name, v)
 	}
-	if nm.EffectiveArtifactType() != modelhubv1alpha1.ArtifactTypeFullWeight {
+	if nm.EffectiveArtifactType() != modeldockv1alpha1.ArtifactTypeFullWeight {
 		e.baseRef = nm.Spec.BaseModelRef
 	}
 	return e, warns, nil
 }
 
-func checkAccessPolicy(cm *modelhubv1alpha1.ClusterModel, ns *corev1.Namespace, podAnnotations map[string]string) error {
+func checkAccessPolicy(cm *modeldockv1alpha1.ClusterModel, ns *corev1.Namespace, podAnnotations map[string]string) error {
 	ap := cm.Spec.AccessPolicy
 	if ap == nil {
 		return nil
@@ -403,8 +403,8 @@ func checkAccessPolicy(cm *modelhubv1alpha1.ClusterModel, ns *corev1.Namespace, 
 		}
 	}
 	if ap.RequireLicenseAcceptance {
-		val := strings.TrimSpace(podAnnotations[modelhubv1alpha1.AnnotationAcceptLicense])
-		accepted := val == modelhubv1alpha1.LabelManagedValue
+		val := strings.TrimSpace(podAnnotations[modeldockv1alpha1.AnnotationAcceptLicense])
+		accepted := val == modeldockv1alpha1.LabelManagedValue
 		if !accepted && val != "" {
 			for item := range strings.SplitSeq(val, ",") {
 				if strings.TrimSpace(item) == cm.Name {
@@ -414,13 +414,13 @@ func checkAccessPolicy(cm *modelhubv1alpha1.ClusterModel, ns *corev1.Namespace, 
 			}
 		}
 		if !accepted {
-			return deny("ClusterModel %q requires license acceptance via annotation %s", cm.Name, modelhubv1alpha1.AnnotationAcceptLicense)
+			return deny("ClusterModel %q requires license acceptance via annotation %s", cm.Name, modeldockv1alpha1.AnnotationAcceptLicense)
 		}
 	}
 	return nil
 }
 
-func buildServingEnv(modelName string, v modelhubv1alpha1.ModelVersion) []corev1.EnvVar {
+func buildServingEnv(modelName string, v modeldockv1alpha1.ModelVersion) []corev1.EnvVar {
 	prefix := naming.ModelEnvPrefix(modelName)
 	envs := []corev1.EnvVar{
 		{Name: prefix + "VERSION", Value: v.Version},
@@ -446,7 +446,7 @@ func buildServingEnv(modelName string, v modelhubv1alpha1.ModelVersion) []corev1
 func (m *PodMutator) attachWarmupHints(ctx context.Context, entries []entry) {
 	hasClusterModel := false
 	for i := range entries {
-		if entries[i].modelKind == modelhubv1alpha1.MountKindClusterModel {
+		if entries[i].modelKind == modeldockv1alpha1.MountKindClusterModel {
 			hasClusterModel = true
 			break
 		}
@@ -457,7 +457,7 @@ func (m *PodMutator) attachWarmupHints(ctx context.Context, entries []entry) {
 	// Fast path: O(1) lock-free WarmupIndex lookup (zero List, zero allocs).
 	if m.WarmupLookup != nil {
 		for i := range entries {
-			if entries[i].modelKind == modelhubv1alpha1.MountKindClusterModel {
+			if entries[i].modelKind == modeldockv1alpha1.MountKindClusterModel {
 				if key, ok := m.WarmupLookup(entries[i].model, entries[i].resolved.Version); ok {
 					entries[i].warmupLabelKey = key
 				}
@@ -465,7 +465,7 @@ func (m *PodMutator) attachWarmupHints(ctx context.Context, entries []entry) {
 		}
 		return
 	}
-	warmups := &modelhubv1alpha1.ModelWarmupList{}
+	warmups := &modeldockv1alpha1.ModelWarmupList{}
 	if err := m.Client.List(ctx, warmups); err != nil {
 		return
 	}
@@ -477,7 +477,7 @@ func (m *PodMutator) attachWarmupHints(ctx context.Context, entries []entry) {
 		}
 	}
 	for i := range entries {
-		if entries[i].modelKind == modelhubv1alpha1.MountKindClusterModel {
+		if entries[i].modelKind == modeldockv1alpha1.MountKindClusterModel {
 			if key, ok := warmed[entries[i].model+"/"+entries[i].resolved.Version]; ok {
 				entries[i].warmupLabelKey = key
 			}
@@ -485,15 +485,15 @@ func (m *PodMutator) attachWarmupHints(ctx context.Context, entries []entry) {
 	}
 }
 
-func (m *PodMutator) resolveAllPools(ctx context.Context, ns *corev1.Namespace, r modelhubv1alpha1.MountRequest) ([]entry, error) {
-	pools := &modelhubv1alpha1.ClusterModelPoolList{}
+func (m *PodMutator) resolveAllPools(ctx context.Context, ns *corev1.Namespace, r modeldockv1alpha1.MountRequest) ([]entry, error) {
+	pools := &modeldockv1alpha1.ClusterModelPoolList{}
 	if err := m.Client.List(ctx, pools); err != nil {
 		return nil, err
 	}
 	var out []entry
 	for i := range pools.Items {
 		p := &pools.Items[i]
-		if !p.DeletionTimestamp.IsZero() || p.EffectivePurpose() != modelhubv1alpha1.PoolPurposePublic {
+		if !p.DeletionTimestamp.IsZero() || p.EffectivePurpose() != modeldockv1alpha1.PoolPurposePublic {
 			continue
 		}
 		ok, err := selection.Selects(p, ns, m.Excluded)
@@ -502,7 +502,7 @@ func (m *PodMutator) resolveAllPools(ctx context.Context, ns *corev1.Namespace, 
 		}
 		mp := r.MountPath + "/" + p.Name
 		out = append(out, entry{
-			resolved:   modelhubv1alpha1.ResolvedMount{Kind: "Pool", Pool: p.Name, MountPath: mp},
+			resolved:   modeldockv1alpha1.ResolvedMount{Kind: "Pool", Pool: p.Name, MountPath: mp},
 			env:        naming.PoolEnv(p.Name),
 			containers: r.ContainerNames,
 		})
@@ -513,7 +513,7 @@ func (m *PodMutator) resolveAllPools(ctx context.Context, ns *corev1.Namespace, 
 	slices.SortFunc(out, func(a, b entry) int { return strings.Compare(a.resolved.Pool, b.resolved.Pool) })
 	// The parent directory is exported once for discovery.
 	out = append(out, entry{
-		resolved:   modelhubv1alpha1.ResolvedMount{Kind: kindPoolRoot, MountPath: r.MountPath},
+		resolved:   modeldockv1alpha1.ResolvedMount{Kind: kindPoolRoot, MountPath: r.MountPath},
 		env:        naming.ModelsRootEnv,
 		containers: r.ContainerNames,
 	})
@@ -521,8 +521,8 @@ func (m *PodMutator) resolveAllPools(ctx context.Context, ns *corev1.Namespace, 
 }
 
 // usablePool returns the pool if pods in ns may mount it for the expected purpose.
-func (m *PodMutator) usablePool(ctx context.Context, ns *corev1.Namespace, name string, expectedPurpose modelhubv1alpha1.PoolPurpose) (*modelhubv1alpha1.ClusterModelPool, error) {
-	pool := &modelhubv1alpha1.ClusterModelPool{}
+func (m *PodMutator) usablePool(ctx context.Context, ns *corev1.Namespace, name string, expectedPurpose modeldockv1alpha1.PoolPurpose) (*modeldockv1alpha1.ClusterModelPool, error) {
+	pool := &modeldockv1alpha1.ClusterModelPool{}
 	if err := m.Client.Get(ctx, types.NamespacedName{Name: name}, pool); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, deny("ClusterModelPool %q not found", name)
@@ -548,7 +548,7 @@ func (m *PodMutator) usablePool(ctx context.Context, ns *corev1.Namespace, name 
 // checkConflicts rejects duplicate models, env names and overlapping paths.
 func checkConflicts(entries []entry) error {
 	type modelKey struct {
-		kind modelhubv1alpha1.MountKind
+		kind modeldockv1alpha1.MountKind
 		name string
 	}
 	models := make(map[modelKey]struct{}, len(entries))
@@ -619,7 +619,7 @@ func injectVolumes(pod *corev1.Pod, entries []entry) (map[string]struct{}, error
 		volByName[v.Name] = i
 		if v.PersistentVolumeClaim != nil && strings.HasPrefix(v.PersistentVolumeClaim.ClaimName, naming.ClaimPrefix) {
 			if !v.PersistentVolumeClaim.ReadOnly {
-				return nil, fmt.Errorf("volume %q references modelhub claim %q without readOnly=true", v.Name, v.PersistentVolumeClaim.ClaimName)
+				return nil, fmt.Errorf("volume %q references modeldock claim %q without readOnly=true", v.Name, v.PersistentVolumeClaim.ClaimName)
 			}
 			poolVolNames[v.Name] = struct{}{}
 		}
@@ -634,7 +634,7 @@ func injectVolumes(pod *corev1.Pod, entries []entry) (map[string]struct{}, error
 		if idx, exists := volByName[name]; exists {
 			v := pod.Spec.Volumes[idx]
 			if v.PersistentVolumeClaim == nil || v.PersistentVolumeClaim.ClaimName != claim {
-				return nil, fmt.Errorf("pod already has a volume named %q that is not the modelhub claim %q", name, claim)
+				return nil, fmt.Errorf("pod already has a volume named %q that is not the modeldock claim %q", name, claim)
 			}
 			pod.Spec.Volumes[idx].PersistentVolumeClaim.ReadOnly = true
 			continue
@@ -662,7 +662,7 @@ func buildContainerStates(pod *corev1.Pod, poolVolNames map[string]struct{}) (ma
 		}
 		for _, vm := range c.VolumeMounts {
 			if _, isPoolVol := poolVolNames[vm.Name]; isPoolVol && !vm.ReadOnly {
-				return fmt.Errorf("container %q mounts modelhub volume %q without readOnly=true", c.Name, vm.Name)
+				return fmt.Errorf("container %q mounts modeldock volume %q without readOnly=true", c.Name, vm.Name)
 			}
 			st.cleanPaths = append(st.cleanPaths, path.Clean(vm.MountPath))
 		}
@@ -709,7 +709,7 @@ func inject(pod *corev1.Pod, entries []entry) error {
 		}
 	}
 
-	resolved := make([]modelhubv1alpha1.ResolvedMount, 0, len(entries))
+	resolved := make([]modeldockv1alpha1.ResolvedMount, 0, len(entries))
 	for i := range entries {
 		if entries[i].resolved.Kind != kindPoolRoot {
 			resolved = append(resolved, entries[i].resolved)
@@ -722,12 +722,12 @@ func inject(pod *corev1.Pod, entries []entry) error {
 	if pod.Annotations == nil {
 		pod.Annotations = map[string]string{}
 	}
-	pod.Annotations[modelhubv1alpha1.AnnotationInjected] = modelhubv1alpha1.LabelManagedValue
-	pod.Annotations[modelhubv1alpha1.AnnotationResolved] = string(data)
+	pod.Annotations[modeldockv1alpha1.AnnotationInjected] = modeldockv1alpha1.LabelManagedValue
+	pod.Annotations[modeldockv1alpha1.AnnotationResolved] = string(data)
 	if pod.Labels == nil {
 		pod.Labels = map[string]string{}
 	}
-	pod.Labels[modelhubv1alpha1.LabelHasMounts] = modelhubv1alpha1.LabelManagedValue
+	pod.Labels[modeldockv1alpha1.LabelHasMounts] = modeldockv1alpha1.LabelManagedValue
 
 	// Inject soft node affinity for warmed model versions (never blocks scheduling).
 	injectWarmupAffinity(pod, entries)
@@ -766,7 +766,7 @@ func injectWarmupAffinity(pod *corev1.Pod, entries []entry) {
 					MatchExpressions: []corev1.NodeSelectorRequirement{{
 						Key:      k,
 						Operator: corev1.NodeSelectorOpIn,
-						Values:   []string{modelhubv1alpha1.LabelManagedValue},
+						Values:   []string{modeldockv1alpha1.LabelManagedValue},
 					}},
 				},
 			},

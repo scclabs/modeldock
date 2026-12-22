@@ -23,14 +23,14 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
 )
 
 func TestCacheTransformsStripHeavyMetadata(t *testing.T) {
 	ns := &corev1.Namespace{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:        "ws-1",
-			Labels:      map[string]string{"modelhub.scclabs.dev/enabled": "true"},
+			Labels:      map[string]string{"modeldock.scclabs.dev/enabled": "true"},
 			Annotations: map[string]string{corev1.LastAppliedConfigAnnotation: `{"big":"json"}`, "extra": "val"},
 			Finalizers:  []string{"kubernetes"},
 			ManagedFields: []metav1.ManagedFieldsEntry{
@@ -45,7 +45,7 @@ func TestCacheTransformsStripHeavyMetadata(t *testing.T) {
 		t.Fatalf("TransformNamespace: %v", err)
 	}
 	gotNS := gotObj.(*corev1.Namespace)
-	if gotNS.Name != "ws-1" || gotNS.Labels["modelhub.scclabs.dev/enabled"] != "true" {
+	if gotNS.Name != "ws-1" || gotNS.Labels["modeldock.scclabs.dev/enabled"] != "true" {
 		t.Fatalf("identity/labels lost: %+v", gotNS)
 	}
 	if gotNS.ManagedFields != nil || gotNS.Annotations != nil || gotNS.Finalizers != nil || gotNS.Status.Phase != "" {
@@ -55,10 +55,10 @@ func TestCacheTransformsStripHeavyMetadata(t *testing.T) {
 	pv := &corev1.PersistentVolume{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:          "pv-1",
-			Labels:        map[string]string{modelhubv1alpha1.LabelManaged: "true"},
+			Labels:        map[string]string{modeldockv1alpha1.LabelManaged: "true"},
 			Annotations:   map[string]string{corev1.LastAppliedConfigAnnotation: `{"big":"json"}`},
 			Finalizers:    []string{"kubernetes.io/pv-protection"},
-			ManagedFields: []metav1.ManagedFieldsEntry{{Manager: "modelhub"}},
+			ManagedFields: []metav1.ManagedFieldsEntry{{Manager: "modeldock"}},
 		},
 		Status: corev1.PersistentVolumeStatus{Phase: corev1.VolumeBound, Message: "big"},
 	}
@@ -73,11 +73,11 @@ func TestCacheTransformsStripHeavyMetadata(t *testing.T) {
 
 	pvc := &corev1.PersistentVolumeClaim{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:          "modelhub-pool-pub",
+			Name:          "modeldock-pool-pub",
 			Namespace:     "ws-1",
-			Labels:        map[string]string{modelhubv1alpha1.LabelManaged: "true"},
+			Labels:        map[string]string{modeldockv1alpha1.LabelManaged: "true"},
 			Annotations:   map[string]string{"pv.kubernetes.io/bind-completed": "yes"},
-			ManagedFields: []metav1.ManagedFieldsEntry{{Manager: "modelhub"}},
+			ManagedFields: []metav1.ManagedFieldsEntry{{Manager: "modeldock"}},
 		},
 		Status: corev1.PersistentVolumeClaimStatus{
 			Phase:      corev1.ClaimBound,
@@ -99,9 +99,9 @@ func TestCacheTransformsStripHeavyMetadata(t *testing.T) {
 
 func TestReconcilePredicatesSuppressStatusStorms(t *testing.T) {
 	specPred := specOrDeletingPredicate()
-	oldPool := &modelhubv1alpha1.ClusterModelPool{
+	oldPool := &modeldockv1alpha1.ClusterModelPool{
 		ObjectMeta: metav1.ObjectMeta{Name: "pub", Generation: 1},
-		Status:     modelhubv1alpha1.ClusterModelPoolStatus{ProjectedNamespaces: 10},
+		Status:     modeldockv1alpha1.ClusterModelPoolStatus{ProjectedNamespaces: 10},
 	}
 	newPoolStatusOnly := oldPool.DeepCopy()
 	newPoolStatusOnly.Status.ProjectedNamespaces = 11
@@ -121,7 +121,7 @@ func TestReconcilePredicatesSuppressStatusStorms(t *testing.T) {
 
 	pvPred := managedPVChanged()
 	pvOld := &corev1.PersistentVolume{
-		ObjectMeta: metav1.ObjectMeta{Name: "pv-1", Labels: map[string]string{modelhubv1alpha1.LabelManaged: "true"}},
+		ObjectMeta: metav1.ObjectMeta{Name: "pv-1", Labels: map[string]string{modeldockv1alpha1.LabelManaged: "true"}},
 		Status:     corev1.PersistentVolumeStatus{Phase: corev1.VolumePending},
 	}
 	pvNew := pvOld.DeepCopy()
@@ -132,7 +132,7 @@ func TestReconcilePredicatesSuppressStatusStorms(t *testing.T) {
 
 	pvcPred := managedPVCChanged()
 	pvcOld := &corev1.PersistentVolumeClaim{
-		ObjectMeta: metav1.ObjectMeta{Name: "pvc-1", Labels: map[string]string{modelhubv1alpha1.LabelManaged: "true"}},
+		ObjectMeta: metav1.ObjectMeta{Name: "pvc-1", Labels: map[string]string{modeldockv1alpha1.LabelManaged: "true"}},
 		Status:     corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimPending},
 	}
 	pvcNew := pvcOld.DeepCopy()

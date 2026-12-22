@@ -24,19 +24,19 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
 )
 
 // CacheOptions returns controller-runtime cache options tuned for minimal RSS
 // at 10k-scale: strips ManagedFields and last-applied-configuration everywhere,
-// only watches modelhub-managed PVs/PVCs, and trims unused fields on cached
+// only watches modeldock-managed PVs/PVCs, and trims unused fields on cached
 // Namespaces, PVs, and PVCs.
 func CacheOptions() cache.Options {
 	managed := labels.SelectorFromSet(labels.Set{
-		modelhubv1alpha1.LabelManaged: modelhubv1alpha1.LabelManagedValue,
+		modeldockv1alpha1.LabelManaged: modeldockv1alpha1.LabelManagedValue,
 	})
 	hasMounts := labels.SelectorFromSet(labels.Set{
-		modelhubv1alpha1.LabelHasMounts: modelhubv1alpha1.LabelManagedValue,
+		modeldockv1alpha1.LabelHasMounts: modeldockv1alpha1.LabelManagedValue,
 	})
 	return cache.Options{
 		DefaultTransform: StripCommonMetadata,
@@ -128,19 +128,19 @@ func TransformPersistentVolumeClaim(obj any) (any, error) {
 	return pvc, nil
 }
 
-// TransformMountedPod trims cached Pods with modelhub mounts down to the minimal
+// TransformMountedPod trims cached Pods with modeldock mounts down to the minimal
 // fields required for version usage tracking (resolved annotation and phase).
 func TransformMountedPod(obj any) (any, error) {
 	pod, ok := obj.(*corev1.Pod)
 	if !ok {
 		return StripCommonMetadata(obj)
 	}
-	resolved := pod.Annotations[modelhubv1alpha1.AnnotationResolved]
+	resolved := pod.Annotations[modeldockv1alpha1.AnnotationResolved]
 	pod.ManagedFields = nil
 	pod.Finalizers = nil
 	pod.OwnerReferences = nil
 	if resolved != "" {
-		pod.Annotations = map[string]string{modelhubv1alpha1.AnnotationResolved: resolved}
+		pod.Annotations = map[string]string{modeldockv1alpha1.AnnotationResolved: resolved}
 	} else {
 		pod.Annotations = nil
 	}

@@ -2,8 +2,8 @@
 # End-to-end verification of recommended features F1–F8 against a real cluster.
 set -euo pipefail
 
-P="${E2E_PREFIX:-mhf}"
-RELEASE_NS="${MODELHUB_NAMESPACE:-modelhub-system}"
+P="${E2E_PREFIX:-mdf}"
+RELEASE_NS="${MODELDOCK_NAMESPACE:-modeldock-system}"
 STORAGE_CLASS="${E2E_STORAGE_CLASS:-shared-nfs}"
 BUSYBOX="${E2E_BUSYBOX_IMAGE:-busybox:1.36}"
 TIMEOUT="${E2E_TIMEOUT:-180}"
@@ -11,7 +11,7 @@ TIMEOUT="${E2E_TIMEOUT:-180}"
 DATA_NS="${P}-data"
 T1="${P}-t1"
 T2="${P}-t2"
-SEL_KEY="modelhub.scclabs.dev/e2e-feat"
+SEL_KEY="modeldock.scclabs.dev/e2e-feat"
 PUB_POOL="${P}-pub"
 TM_POOL="${P}-tm"
 GATED_MODEL="${P}-gated"
@@ -62,8 +62,8 @@ cleanup() {
 trap cleanup EXIT
 
 log "Preflight"
-IMAGE="${MODELHUB_IMAGE:-$(kubectl -n "${RELEASE_NS}" get deploy -l app.kubernetes.io/name=modelhub -o jsonpath='{.items[0].spec.template.spec.containers[0].image}')}"
-ADMIN_ROLE="$(kubectl get clusterrole -l app.kubernetes.io/name=modelhub -o name | grep -- '-admin$' | head -1)"
+IMAGE="${MODELDOCK_IMAGE:-$(kubectl -n "${RELEASE_NS}" get deploy -l app.kubernetes.io/name=modeldock -o jsonpath='{.items[0].spec.template.spec.containers[0].image}')}"
+ADMIN_ROLE="$(kubectl get clusterrole -l app.kubernetes.io/name=modeldock -o name | grep -- '-admin$' | head -1)"
 echo "image=${IMAGE} adminRole=${ADMIN_ROLE}"
 
 # Pick one schedulable Ready node for F8 ModelWarmup test.
@@ -114,7 +114,7 @@ NFS_ROOT="${NFS_SHARE%/}/${NFS_SUBDIR#/}"
 
 # Create Public pool + TenantManaged pool (F4)
 kubectl apply -f - >/dev/null <<YAML
-apiVersion: modelhub.scclabs.dev/v1alpha1
+apiVersion: modeldock.scclabs.dev/v1alpha1
 kind: ClusterModelPool
 metadata:
   name: ${PUB_POOL}
@@ -131,7 +131,7 @@ spec:
         server: "${NFS_SERVER}"
         share: "${NFS_ROOT}/pub/published"
 ---
-apiVersion: modelhub.scclabs.dev/v1alpha1
+apiVersion: modeldock.scclabs.dev/v1alpha1
 kind: ClusterModelPool
 metadata:
   name: ${TM_POOL}
@@ -150,11 +150,11 @@ spec:
         share: "${NFS_ROOT}/tenants/{namespace}/published"
 YAML
 
-eventually "Public pool projected into T1" jp "Bound" -n "${T1}" get pvc "modelhub-pool-${PUB_POOL}" -o jsonpath='{.status.phase}'
-eventually "TenantManaged pool projected into T1" jp "Bound" -n "${T1}" get pvc "modelhub-pool-${TM_POOL}" -o jsonpath='{.status.phase}'
+eventually "Public pool projected into T1" jp "Bound" -n "${T1}" get pvc "modeldock-pool-${PUB_POOL}" -o jsonpath='{.status.phase}'
+eventually "TenantManaged pool projected into T1" jp "Bound" -n "${T1}" get pvc "modeldock-pool-${TM_POOL}" -o jsonpath='{.status.phase}'
 
 # Verify TenantManaged PV actually rendered {namespace}
-TM_PV_SHARE="$(kubectl get pv "pv-modelhub-${TM_POOL}-${T1}" -o jsonpath='{.spec.csi.volumeAttributes.share}')"
+TM_PV_SHARE="$(kubectl get pv "pv-modeldock-${TM_POOL}-${T1}" -o jsonpath='{.spec.csi.volumeAttributes.share}')"
 if [[ "${TM_PV_SHARE}" == "${NFS_ROOT}/tenants/${T1}/published" ]]; then
   pass "F4: TenantManaged PV renders per-namespace isolated share (${TM_PV_SHARE})"
 else
@@ -164,7 +164,7 @@ fi
 # --- Prepare files & publish gated model + tenant model ---
 log "Publishing gated ClusterModel (F6) and tenant Model (F4) + testing verify/gc/promote (F2/F4)"
 kubectl apply -f - >/dev/null <<YAML
-apiVersion: modelhub.scclabs.dev/v1alpha1
+apiVersion: modeldock.scclabs.dev/v1alpha1
 kind: ClusterModel
 metadata:
   name: ${GATED_MODEL}
@@ -180,7 +180,7 @@ spec:
     - version: v1
       state: Preparing
 ---
-apiVersion: modelhub.scclabs.dev/v1alpha1
+apiVersion: modeldock.scclabs.dev/v1alpha1
 kind: Model
 metadata:
   name: ${TENANT_MODEL}
@@ -228,7 +228,7 @@ spec:
   containers:
     - name: run-publish
       image: ${IMAGE}
-      command: [/modelhub-publish]
+      command: [/modeldock-publish]
       args: [publish, --root=/store/pub, --model=${GATED_MODEL}, --version=v1, --set-default, --dedup]
       volumeMounts: [{name: store, mountPath: /store}]
 YAML
@@ -251,18 +251,18 @@ spec:
   initContainers:
     - name: verify
       image: ${IMAGE}
-      command: [/modelhub-publish]
+      command: [/modeldock-publish]
       args: [verify, --root=/store/pub, --model=${GATED_MODEL}]
       volumeMounts: [{name: store, mountPath: /store}]
     - name: gc
       image: ${IMAGE}
-      command: [/modelhub-publish]
+      command: [/modeldock-publish]
       args: [gc, --root=/store/pub, --dry-run=false]
       volumeMounts: [{name: store, mountPath: /store}]
   containers:
     - name: promote
       image: ${IMAGE}
-      command: [/modelhub-publish]
+      command: [/modeldock-publish]
       args:
         - promote
         - --from-root=/store/tenants/${T1}
@@ -278,12 +278,12 @@ YAML
 
 eventually "F2/F4: verify + gc + promote pod succeeded" jp "Succeeded" -n "${DATA_NS}" get pod ops-check -o jsonpath='{.status.phase}'
 if kubectl -n "${DATA_NS}" logs ops-check -c gc | grep -q "0000orphan"; then
-  pass "F2: modelhub-publish gc reclaimed orphan blob"
+  pass "F2: modeldock-publish gc reclaimed orphan blob"
 else
   fail "F2: gc output did not report orphan blob"
 fi
 if [[ "$(kubectl get clustermodel "${PROMO_MODEL}" -o jsonpath='{.spec.defaultVersion}')" == "v1" ]]; then
-  pass "F4: modelhub-publish promote created public ClusterModel ${PROMO_MODEL}"
+  pass "F4: modeldock-publish promote created public ClusterModel ${PROMO_MODEL}"
 else
   fail "F4: promoted ClusterModel missing or not ready"
 fi
@@ -299,8 +299,8 @@ metadata:
   name: p-unapproved
   namespace: ${T2}
   annotations:
-    modelhub.scclabs.dev/accept-license: "true"
-    modelhub.scclabs.dev/mounts: '[{"name":"${GATED_MODEL}","mountPath":"/models/gated"}]'
+    modeldock.scclabs.dev/accept-license: "true"
+    modeldock.scclabs.dev/mounts: '[{"name":"${GATED_MODEL}","mountPath":"/models/gated"}]'
 spec:
   containers: [{name: c, image: "${BUSYBOX}", command: [sleep, "60"]}]
 YAML
@@ -313,7 +313,7 @@ metadata:
   name: p-nolic
   namespace: ${T1}
   annotations:
-    modelhub.scclabs.dev/mounts: '[{"name":"${GATED_MODEL}","mountPath":"/models/gated"}]'
+    modeldock.scclabs.dev/mounts: '[{"name":"${GATED_MODEL}","mountPath":"/models/gated"}]'
 spec:
   containers: [{name: c, image: "${BUSYBOX}", command: [sleep, "60"]}]
 YAML
@@ -326,7 +326,7 @@ metadata:
   name: p-cross-ns
   namespace: ${T2}
   annotations:
-    modelhub.scclabs.dev/mounts: '[{"kind":"Model","name":"${TENANT_MODEL}","mountPath":"/models/priv"}]'
+    modeldock.scclabs.dev/mounts: '[{"kind":"Model","name":"${TENANT_MODEL}","mountPath":"/models/priv"}]'
 spec:
   containers: [{name: c, image: "${BUSYBOX}", command: [sleep, "60"]}]
 YAML
@@ -339,8 +339,8 @@ metadata:
   name: p-serving
   namespace: ${T1}
   annotations:
-    modelhub.scclabs.dev/accept-license: "${GATED_MODEL}"
-    modelhub.scclabs.dev/mounts: '[{"name":"${GATED_MODEL}","mountPath":"/models/gated","injectServingEnv":true},{"kind":"Model","name":"${TENANT_MODEL}","mountPath":"/models/priv"}]'
+    modeldock.scclabs.dev/accept-license: "${GATED_MODEL}"
+    modeldock.scclabs.dev/mounts: '[{"name":"${GATED_MODEL}","mountPath":"/models/gated","injectServingEnv":true},{"kind":"Model","name":"${TENANT_MODEL}","mountPath":"/models/priv"}]'
 spec:
   terminationGracePeriodSeconds: 1
   containers: [{name: c, image: "${BUSYBOX}", command: [sleep, "600"]}]
@@ -366,7 +366,7 @@ eventually "F2: ClusterModel.status.versionUsage tracks activePods=1" \
 # --- F8: ModelWarmup + Soft Node Affinity ---
 log "Testing F8 (ModelWarmup + Soft Node Affinity)"
 kubectl apply -f - >/dev/null <<YAML
-apiVersion: modelhub.scclabs.dev/v1alpha1
+apiVersion: modeldock.scclabs.dev/v1alpha1
 kind: ModelWarmup
 metadata:
   name: ${WARMUP_NAME}
@@ -394,8 +394,8 @@ metadata:
   name: p-warm-aff
   namespace: ${T1}
   annotations:
-    modelhub.scclabs.dev/accept-license: "true"
-    modelhub.scclabs.dev/mounts: '[{"name":"${GATED_MODEL}","mountPath":"/models/gated"}]'
+    modeldock.scclabs.dev/accept-license: "true"
+    modeldock.scclabs.dev/mounts: '[{"name":"${GATED_MODEL}","mountPath":"/models/gated"}]'
 spec:
   terminationGracePeriodSeconds: 1
   containers: [{name: c, image: "${BUSYBOX}", command: [sleep, "60"]}]
@@ -410,7 +410,7 @@ fi
 # S2: ModelWarmup webhook rejects CustomCommand without command
 denied "S2: ModelWarmup rejects CustomCommand without command" "spec.command is required" \
   kubectl apply -f - <<YAML
-apiVersion: modelhub.scclabs.dev/v1alpha1
+apiVersion: modeldock.scclabs.dev/v1alpha1
 kind: ModelWarmup
 metadata:
   name: ${P}-wu-bad
@@ -434,7 +434,7 @@ fi
 log "Testing F3 & S1 (ModelSyncJob CRD + S3 download backend + namespace/hostPath security)"
 denied "S1: ModelSyncJob in non-admin namespace is denied" "only allowed in namespace" \
   kubectl apply -f - <<YAML
-apiVersion: modelhub.scclabs.dev/v1alpha1
+apiVersion: modeldock.scclabs.dev/v1alpha1
 kind: ModelSyncJob
 metadata:
   name: ${P}-sync-bad-ns
@@ -449,7 +449,7 @@ YAML
 
 denied "S1: ModelSyncJob with hostPath is denied" "hostPath and other sources are forbidden" \
   kubectl apply -f - <<YAML
-apiVersion: modelhub.scclabs.dev/v1alpha1
+apiVersion: modeldock.scclabs.dev/v1alpha1
 kind: ModelSyncJob
 metadata:
   name: ${P}-sync-hostpath
@@ -505,7 +505,7 @@ YAML
 eventually "mock S3 pod is Ready" kubectl -n "${DATA_NS}" wait pod mock-s3 --for=condition=Ready --timeout=5s
 
 kubectl apply -f - >/dev/null <<YAML
-apiVersion: modelhub.scclabs.dev/v1alpha1
+apiVersion: modeldock.scclabs.dev/v1alpha1
 kind: ModelSyncJob
 metadata:
   name: ${P}-sync-job
@@ -515,7 +515,7 @@ spec:
   modelName: ${SYNC_MODEL}
   version: v1
   setDefault: true
-  serviceAccountName: modelhub
+  serviceAccountName: modeldock
   source:
     provider: S3
     endpoint: "http://mock-s3.${DATA_NS}.svc.cluster.local:9000"
@@ -535,45 +535,45 @@ else
   fail "F3: ModelSyncJob status.digest is empty"
 fi
 
-# --- F5 & F7: CLI tools (kubectl-modelhub + modelhub-publish export) ---
-log "Testing F5 (kubectl-modelhub) and F7 (modelhub-publish export)"
-LIST_OUT="$(./bin/kubectl-modelhub list)"
+# --- F5 & F7: CLI tools (kubectl-modeldock + modeldock-publish export) ---
+log "Testing F5 (kubectl-modeldock) and F7 (modeldock-publish export)"
+LIST_OUT="$(./bin/kubectl-modeldock list)"
 if grep -q "${GATED_MODEL}" <<<"${LIST_OUT}"; then
-  pass "F5: kubectl-modelhub list shows ${GATED_MODEL}"
+  pass "F5: kubectl-modeldock list shows ${GATED_MODEL}"
 else
-  fail "F5: kubectl-modelhub list failed"
+  fail "F5: kubectl-modeldock list failed"
 fi
 # Test B8: flag after positional arg works naturally like kubectl
-USAGE_OUT="$(./bin/kubectl-modelhub usage "${GATED_MODEL}" -n "${T1}")"
+USAGE_OUT="$(./bin/kubectl-modeldock usage "${GATED_MODEL}" -n "${T1}")"
 if grep -q "p-serving" <<<"${USAGE_OUT}"; then
-  pass "F5: kubectl-modelhub usage found p-serving"
+  pass "F5: kubectl-modeldock usage found p-serving"
 else
-  fail "F5: kubectl-modelhub usage failed: ${USAGE_OUT}"
+  fail "F5: kubectl-modeldock usage failed: ${USAGE_OUT}"
 fi
-DOC_OUT="$(./bin/kubectl-modelhub doctor "${PUB_POOL}")"
+DOC_OUT="$(./bin/kubectl-modeldock doctor "${PUB_POOL}")"
 if grep -q "${PUB_POOL}" <<<"${DOC_OUT}"; then
-  pass "F5: kubectl-modelhub doctor reported pool health"
+  pass "F5: kubectl-modeldock doctor reported pool health"
 else
-  fail "F5: kubectl-modelhub doctor failed: ${DOC_OUT}"
+  fail "F5: kubectl-modeldock doctor failed: ${DOC_OUT}"
 fi
 EXP_TMP="$(mktemp -d)"
-EXP_OUT="$(./bin/modelhub-publish export --out="${EXP_TMP}" --pool="${PUB_POOL}")"
+EXP_OUT="$(./bin/modeldock-publish export --out="${EXP_TMP}" --pool="${PUB_POOL}")"
 if grep -q "${GATED_MODEL}.yaml" <<<"${EXP_OUT}"; then
-  pass "F7: modelhub-publish export generated GitOps catalog YAML"
+  pass "F7: modeldock-publish export generated GitOps catalog YAML"
 else
-  fail "F7: modelhub-publish export failed"
+  fail "F7: modeldock-publish export failed"
 fi
 rm -rf "${EXP_TMP}"
 
 # --- F1: Prometheus Metrics Endpoint ---
 log "Testing F1 (Prometheus business metrics)"
 kubectl create clusterrolebinding "${P}-metrics-bind" \
-  --clusterrole=modelhub-metrics-reader \
+  --clusterrole=modeldock-metrics-reader \
   --serviceaccount="${DATA_NS}:default" >/dev/null
 TOKEN="$(kubectl -n "${DATA_NS}" create token default --duration=10m)"
 # Scrape all manager pods (leader holds pool/model metrics; both serve webhooks)
 METRICS_OUT=""
-for pod in $(kubectl -n "${RELEASE_NS}" get pods -l app.kubernetes.io/name=modelhub -o jsonpath='{.items[*].metadata.name}'); do
+for pod in $(kubectl -n "${RELEASE_NS}" get pods -l app.kubernetes.io/name=modeldock -o jsonpath='{.items[*].metadata.name}'); do
   kubectl -n "${RELEASE_NS}" port-forward "pod/${pod}" 18443:8443 >/dev/null 2>&1 &
   PF_PID=$!
   sleep 2
@@ -583,7 +583,7 @@ for pod in $(kubectl -n "${RELEASE_NS}" get pods -l app.kubernetes.io/name=model
   METRICS_OUT="${METRICS_OUT}
 ${POD_METRICS}"
 done
-for metric in modelhub_pool_projected_namespaces modelhub_pool_ready modelhub_model_versions modelhub_webhook_requests_total modelhub_model_mount_injections_total modelhub_cert_expiry_timestamp_seconds; do
+for metric in modeldock_pool_projected_namespaces modeldock_pool_ready modeldock_model_versions modeldock_webhook_requests_total modeldock_model_mount_injections_total modeldock_cert_expiry_timestamp_seconds; do
   if grep -q "^${metric}" <<<"${METRICS_OUT}"; then
     pass "F1: metric ${metric} exported"
   else

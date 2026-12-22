@@ -29,7 +29,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
 )
 
 // InspectOptions controls pre-flight directory scanning and security policies.
@@ -39,7 +39,7 @@ type InspectOptions struct {
 	IncludePatterns       []string
 	ExcludePatterns       []string
 	// Strict rejects files that would otherwise be skipped (training states,
-	// excluded patterns) instead of ignoring them. modelhub-publish uses it
+	// excluded patterns) instead of ignoring them. modeldock-publish uses it
 	// because a published directory is exposed as-is to every consumer.
 	Strict bool
 }
@@ -61,15 +61,15 @@ type ConfigFile struct {
 	Size    int64
 }
 
-// InspectionResult summarizes extracted ModelHub metadata and classified files.
+// InspectionResult summarizes extracted ModelDock metadata and classified files.
 type InspectionResult struct {
 	ConfigFiles         []ConfigFile
 	WeightFiles         []WeightFile
 	TotalSizeBytes      int64
 	WeightSizeBytes     int64
 	UnsafeSerialization bool
-	ServingProfile      *modelhubv1alpha1.ServingProfile
-	LoRASpec            *modelhubv1alpha1.LoRASpec
+	ServingProfile      *modeldockv1alpha1.ServingProfile
+	LoRASpec            *modeldockv1alpha1.LoRASpec
 }
 
 const (
@@ -96,7 +96,7 @@ var defaultTrainingStateExcludes = []string{
 // InspectDir performs security validation, file classification, and metadata extraction on a local model directory.
 func InspectDir(
 	root string,
-	artifactType modelhubv1alpha1.ArtifactType,
+	artifactType modeldockv1alpha1.ArtifactType,
 	opts InspectOptions,
 ) (*InspectionResult, error) {
 	realRoot, err := filepath.EvalSymlinks(root)
@@ -112,7 +112,7 @@ func InspectDir(
 	}
 
 	res := &InspectionResult{
-		ServingProfile: &modelhubv1alpha1.ServingProfile{
+		ServingProfile: &modeldockv1alpha1.ServingProfile{
 			RecommendedEngine: defaultRecommendedEngine,
 		},
 	}
@@ -279,9 +279,9 @@ func readRegularFileWithin(dir, name string) ([]byte, error) {
 }
 
 // PopulateMetadataFromDir parses config.json, tokenizer_config.json, adapter_config.json, and weight stats.
-func PopulateMetadataFromDir(dir string, artifactType modelhubv1alpha1.ArtifactType, res *InspectionResult) error {
+func PopulateMetadataFromDir(dir string, artifactType modeldockv1alpha1.ArtifactType, res *InspectionResult) error {
 	if res.ServingProfile == nil {
-		res.ServingProfile = &modelhubv1alpha1.ServingProfile{RecommendedEngine: defaultRecommendedEngine}
+		res.ServingProfile = &modeldockv1alpha1.ServingProfile{RecommendedEngine: defaultRecommendedEngine}
 	}
 
 	// Determine serialization format.
@@ -320,7 +320,7 @@ func PopulateMetadataFromDir(dir string, artifactType modelhubv1alpha1.ArtifactT
 		if res.ServingProfile.Architecture == "" && baseArch != "" {
 			res.ServingProfile.Architecture = baseArch
 		}
-	} else if artifactType == modelhubv1alpha1.ArtifactTypeLoRAAdapter {
+	} else if artifactType == modeldockv1alpha1.ArtifactTypeLoRAAdapter {
 		return errors.New("adapter_config.json is required for LoRAAdapter artifacts")
 	}
 
@@ -330,7 +330,7 @@ func PopulateMetadataFromDir(dir string, artifactType modelhubv1alpha1.ArtifactT
 }
 
 // ParseModelConfigJSON extracts architecture, context length, precision, and trust_remote_code hints from config.json.
-func ParseModelConfigJSON(raw []byte, sp *modelhubv1alpha1.ServingProfile) {
+func ParseModelConfigJSON(raw []byte, sp *modeldockv1alpha1.ServingProfile) {
 	var cfg map[string]any
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return
@@ -468,7 +468,7 @@ func hasCustomPythonModule(dir string, configFiles []ConfigFile) bool {
 }
 
 // ParseAdapterConfigJSON parses PEFT adapter_config.json into LoRASpec.
-func ParseAdapterConfigJSON(raw []byte) (*modelhubv1alpha1.LoRASpec, string) {
+func ParseAdapterConfigJSON(raw []byte) (*modeldockv1alpha1.LoRASpec, string) {
 	var cfg struct {
 		R                   int32    `json:"r"`
 		LoraAlpha           int32    `json:"lora_alpha"`
@@ -478,7 +478,7 @@ func ParseAdapterConfigJSON(raw []byte) (*modelhubv1alpha1.LoRASpec, string) {
 	if err := json.Unmarshal(raw, &cfg); err != nil || cfg.R <= 0 {
 		return nil, ""
 	}
-	return &modelhubv1alpha1.LoRASpec{
+	return &modeldockv1alpha1.LoRASpec{
 		Rank:          cfg.R,
 		Alpha:         cfg.LoraAlpha,
 		TargetModules: cfg.TargetModules,
@@ -587,10 +587,10 @@ func InspectSafetensorsFile(path string) (int64, int64, string, error) {
 
 // FinalizeServingProfile fills precision, parameter size, VRAM estimate, and TP recommendation.
 func FinalizeServingProfile(
-	artifactType modelhubv1alpha1.ArtifactType,
+	artifactType modeldockv1alpha1.ArtifactType,
 	weights []WeightFile,
 	weightBytes int64,
-	sp *modelhubv1alpha1.ServingProfile,
+	sp *modeldockv1alpha1.ServingProfile,
 ) {
 	if sp.RecommendedEngine == "" {
 		sp.RecommendedEngine = defaultRecommendedEngine
@@ -628,7 +628,7 @@ func FinalizeServingProfile(
 		sp.ParameterSize = FormatParamCount(totalParams)
 	}
 
-	if artifactType == modelhubv1alpha1.ArtifactTypeLoRAAdapter {
+	if artifactType == modeldockv1alpha1.ArtifactTypeLoRAAdapter {
 		vram := max(int32(math.Ceil(float64(weightBytes)/(1024*1024*1024)))+1, 1)
 		if sp.MinVRAMGiB == 0 {
 			sp.MinVRAMGiB = vram

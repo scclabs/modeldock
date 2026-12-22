@@ -1,6 +1,6 @@
 # Public model pool on an in-tree NFS export. path must point at the
 # published/ directory; the export itself should be read-only.
-apiVersion: modelhub.scclabs.dev/v1alpha1
+apiVersion: modeldock.scclabs.dev/v1alpha1
 kind: ClusterModelPool
 metadata:
   name: public-models
@@ -9,9 +9,9 @@ spec:
   capacity: 200Ti
   namespaceSelector:
     matchLabels:
-      modelhub.scclabs.dev/enabled: "true"
+      modeldock.scclabs.dev/enabled: "true"
   mountOptions: [nfsvers=4.1, nconnect=8, rsize=1048576]
   source:
     nfs:
       server: 10.0.0.10
-      path: /allflash/modelhub/public/published
+      path: /allflash/modeldock/public/published

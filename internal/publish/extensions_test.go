@@ -29,8 +29,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
-	"github.com/scclabs/modelhub/internal/modelmeta"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
+	"github.com/scclabs/modeldock/internal/modelmeta"
 )
 
 const testSafetensorsB64 = "NwAAAAAAAAB7InciOnsiZHR5cGUiOiJCRjE2Iiwic2hhcGUiOls0XSwiZGF0YV9vZmZzZXRzIjpbMCw4XX19QkJCQkJCQkI="
@@ -52,7 +52,7 @@ func writeSampleModel(t *testing.T, dir string) {
 func newFakeClient(t *testing.T, objs ...runtime.Object) *fake.ClientBuilder {
 	t.Helper()
 	s := runtime.NewScheme()
-	if err := modelhubv1alpha1.AddToScheme(s); err != nil {
+	if err := modeldockv1alpha1.AddToScheme(s); err != nil {
 		t.Fatal(err)
 	}
 	return fake.NewClientBuilder().WithScheme(s).WithRuntimeObjects(objs...)
@@ -65,7 +65,7 @@ func TestGCAndVerifyAndExportAndWarmup(t *testing.T) {
 	// Publish a model with dedup.
 	stageDir := filepath.Join(root, "staging", "qwen", "v1")
 	writeSampleModel(t, stageDir)
-	insp, err := modelmeta.InspectDir(stageDir, modelhubv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{Strict: true})
+	insp, err := modelmeta.InspectDir(stageDir, modeldockv1alpha1.ArtifactTypeFullWeight, modelmeta.InspectOptions{Strict: true})
 	if err != nil {
 		t.Fatalf("InspectDirectory failed: %v", err)
 	}
@@ -84,15 +84,15 @@ func TestGCAndVerifyAndExportAndWarmup(t *testing.T) {
 		t.Fatalf("SetCurrent failed: %v", err)
 	}
 
-	v1 := modelhubv1alpha1.ModelVersion{Version: "v1", State: modelhubv1alpha1.VersionStateReady}
+	v1 := modeldockv1alpha1.ModelVersion{Version: "v1", State: modeldockv1alpha1.VersionStateReady}
 	NewVersionMetadata(insp, man).Apply(&v1)
-	cm := &modelhubv1alpha1.ClusterModel{
+	cm := &modeldockv1alpha1.ClusterModel{
 		ObjectMeta: metav1.ObjectMeta{Name: "qwen"},
-		Spec: modelhubv1alpha1.ClusterModelSpec{
+		Spec: modeldockv1alpha1.ClusterModelSpec{
 			DisplayName:    "Qwen",
 			PoolRef:        "public-pool",
 			DefaultVersion: "v1",
-			Versions:       []modelhubv1alpha1.ModelVersion{v1},
+			Versions:       []modeldockv1alpha1.ModelVersion{v1},
 		},
 	}
 	cl := newFakeClient(t, cm).Build()
@@ -177,12 +177,12 @@ func TestPromote(t *testing.T) {
 	publicRoot := t.TempDir()
 
 	writeSampleModel(t, filepath.Join(tenantRoot, "published", "priv-lora", "v1"))
-	tm := &modelhubv1alpha1.Model{
+	tm := &modeldockv1alpha1.Model{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "ws-a", Name: "priv-lora"},
-		Spec: modelhubv1alpha1.ModelSpec{
+		Spec: modeldockv1alpha1.ModelSpec{
 			DisplayName: "Private Model",
 			PoolRef:     "tenant-pool",
-			Versions:    []modelhubv1alpha1.ModelVersion{{Version: "v1", State: modelhubv1alpha1.VersionStateReady}},
+			Versions:    []modeldockv1alpha1.ModelVersion{{Version: "v1", State: modeldockv1alpha1.VersionStateReady}},
 		},
 	}
 	cl := newFakeClient(t, tm).Build()
@@ -205,11 +205,11 @@ func TestPromote(t *testing.T) {
 	if res.Digest == "" {
 		t.Fatalf("expected digest on promoted model")
 	}
-	cm := &modelhubv1alpha1.ClusterModel{}
+	cm := &modeldockv1alpha1.ClusterModel{}
 	if err := cl.Get(ctx, types.NamespacedName{Name: "pub-model"}, cm); err != nil {
 		t.Fatalf("promoted ClusterModel not found: %v", err)
 	}
-	if cm.Spec.DefaultVersion != "v1" || cm.Spec.Versions[0].State != modelhubv1alpha1.VersionStateReady {
+	if cm.Spec.DefaultVersion != "v1" || cm.Spec.Versions[0].State != modeldockv1alpha1.VersionStateReady {
 		t.Fatalf("unexpected promoted ClusterModel: %+v", cm.Spec)
 	}
 }

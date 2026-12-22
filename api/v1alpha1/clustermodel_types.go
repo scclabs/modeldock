@@ -57,7 +57,7 @@ type ClusterModelSpec struct {
 
 	// poolRef names the ClusterModelPool holding the weights. Immutable.
 	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:MaxLength=49
+	// +kubebuilder:validation:MaxLength=48
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="poolRef is immutable"
 	// +required
 	PoolRef string `json:"poolRef"`
@@ -76,7 +76,7 @@ type ClusterModelSpec struct {
 	BaseModelRef *ModelReference `json:"baseModelRef,omitempty"`
 
 	// defaultVersion is used when a mount request omits the version.
-	// modelhub-publish --set-default keeps the current symlink in sync.
+	// modeldock-publish --set-default keeps the current symlink in sync.
 	// +kubebuilder:validation:MaxLength=63
 	// +optional
 	DefaultVersion string `json:"defaultVersion,omitempty"`
@@ -116,14 +116,14 @@ type ModelVersion struct {
 	// +required
 	Version string `json:"version"`
 
-	// state of the version. Set to Ready by modelhub-publish after the
+	// state of the version. Set to Ready by modeldock-publish after the
 	// directory is published.
 	// +kubebuilder:default=Preparing
 	// +optional
 	State ModelVersionState `json:"state,omitempty"`
 
 	// digest is a deterministic sha256 over the version directory, written
-	// by modelhub-publish.
+	// by modeldock-publish.
 	// +kubebuilder:validation:Pattern=`^sha256:[a-f0-9]{64}$`
 	// +optional
 	Digest string `json:"digest,omitempty"`
@@ -149,7 +149,7 @@ type ModelVersion struct {
 	UnsafeSerialization bool `json:"unsafeSerialization,omitempty"`
 
 	// servingProfile is the inference runtime contract, detected by
-	// modelhub-publish and adjustable by hand.
+	// modeldock-publish and adjustable by hand.
 	// +optional
 	ServingProfile *ServingProfile `json:"servingProfile,omitempty"`
 

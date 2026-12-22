@@ -11,7 +11,7 @@ permissions: {}
 
 env:
   REGISTRY: ghcr.io
-  IMAGE: ghcr.io/scclabs/modelhub
+  IMAGE: ghcr.io/scclabs/modeldock
   CHART_REPOSITORY: oci://ghcr.io/scclabs/charts
 
 jobs:
@@ -82,16 +82,16 @@ jobs:
       - name: Package the chart
         run: |
           version="${TAG#v}"
-          helm package charts/modelhub --version "${version}" --app-version "${version}" --destination dist
+          helm package charts/modeldock --version "${version}" --app-version "${version}" --destination dist
 
       - name: Push the chart
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "${GH_TOKEN}" | helm registry login "${REGISTRY}" --username "${{ github.actor }}" --password-stdin
-          helm push "dist/modelhub-${TAG#v}.tgz" "${CHART_REPOSITORY}"
+          helm push "dist/modeldock-${TAG#v}.tgz" "${CHART_REPOSITORY}"
 
       - name: Attach the chart to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${TAG}" "dist/modelhub-${TAG#v}.tgz" --repo "${GITHUB_REPOSITORY}" --clobber
+        run: gh release upload "${TAG}" "dist/modeldock-${TAG#v}.tgz" --repo "${GITHUB_REPOSITORY}" --clobber

@@ -30,35 +30,35 @@ import (
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
 )
 
-const selLabel = "modelhub.test/enabled"
+const selLabel = "modeldock.test/enabled"
 
 var podSeq int
 
-func pool(name string) *modelhubv1alpha1.ClusterModelPool {
-	return &modelhubv1alpha1.ClusterModelPool{
+func pool(name string) *modeldockv1alpha1.ClusterModelPool {
+	return &modeldockv1alpha1.ClusterModelPool{
 		ObjectMeta: metav1.ObjectMeta{Name: name},
-		Spec: modelhubv1alpha1.ClusterModelPoolSpec{
+		Spec: modeldockv1alpha1.ClusterModelPoolSpec{
 			NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{selLabel: "true"}},
 			Capacity:          resource.MustParse("10Ti"),
-			Source: modelhubv1alpha1.PoolVolumeSource{NFS: &modelhubv1alpha1.NFSPoolSource{
+			Source: modeldockv1alpha1.PoolVolumeSource{NFS: &modeldockv1alpha1.NFSPoolSource{
 				Server: "nfs.example", Path: "/public/published",
 			}},
 		},
 	}
 }
 
-func model(name, poolName string, versions ...modelhubv1alpha1.ModelVersion) *modelhubv1alpha1.ClusterModel {
-	return &modelhubv1alpha1.ClusterModel{
+func model(name, poolName string, versions ...modeldockv1alpha1.ModelVersion) *modeldockv1alpha1.ClusterModel {
+	return &modeldockv1alpha1.ClusterModel{
 		ObjectMeta: metav1.ObjectMeta{Name: name},
-		Spec:       modelhubv1alpha1.ClusterModelSpec{DisplayName: name, PoolRef: poolName, Versions: versions},
+		Spec:       modeldockv1alpha1.ClusterModelSpec{DisplayName: name, PoolRef: poolName, Versions: versions},
 	}
 }
 
-func ver(v string, s modelhubv1alpha1.ModelVersionState) modelhubv1alpha1.ModelVersion {
-	return modelhubv1alpha1.ModelVersion{Version: v, State: s}
+func ver(v string, s modeldockv1alpha1.ModelVersionState) modeldockv1alpha1.ModelVersion {
+	return modeldockv1alpha1.ModelVersion{Version: v, State: s}
 }
 
 func podWith(ns, mountsJSON string, containers ...string) *corev1.Pod {
@@ -70,7 +70,7 @@ func podWith(ns, mountsJSON string, containers ...string) *corev1.Pod {
 		Name: fmt.Sprintf("pod-%d", podSeq), Namespace: ns,
 	}}
 	if mountsJSON != "" {
-		p.Annotations = map[string]string{modelhubv1alpha1.AnnotationMounts: mountsJSON}
+		p.Annotations = map[string]string{modeldockv1alpha1.AnnotationMounts: mountsJSON}
 	}
 	for _, c := range containers {
 		p.Spec.Containers = append(p.Spec.Containers, corev1.Container{Name: c, Image: "busybox"})
@@ -100,22 +100,22 @@ var _ = Describe("Pod mutator", Ordered, func() {
 		Expect(k8sClient.Create(ctx, pool("pub"))).To(Succeed())
 		Expect(k8sClient.Create(ctx, pool("pub2"))).To(Succeed())
 		Expect(k8sClient.Create(ctx, model("qwen3-8b", "pub",
-			ver("v1", modelhubv1alpha1.VersionStateReady),
-			ver("v0", modelhubv1alpha1.VersionStateDeprecated),
-			ver("v2", modelhubv1alpha1.VersionStatePreparing)))).To(Succeed())
-		m := model("bge-m3", "pub", ver("2026Q4", modelhubv1alpha1.VersionStateReady))
+			ver("v1", modeldockv1alpha1.VersionStateReady),
+			ver("v0", modeldockv1alpha1.VersionStateDeprecated),
+			ver("v2", modeldockv1alpha1.VersionStatePreparing)))).To(Succeed())
+		m := model("bge-m3", "pub", ver("2026Q4", modeldockv1alpha1.VersionStateReady))
 		m.Spec.DefaultVersion = "2026Q4"
 		Expect(k8sClient.Create(ctx, m)).To(Succeed())
 		Expect(k8sClient.Create(ctx, model("qwen3-32b", "pub",
-			ver("v1", modelhubv1alpha1.VersionStateReady),
-			ver("v2", modelhubv1alpha1.VersionStateReady)))).To(Succeed())
-		lora := model("fin-lora", "pub", modelhubv1alpha1.ModelVersion{
-			Version: "r32-v1", State: modelhubv1alpha1.VersionStateReady,
+			ver("v1", modeldockv1alpha1.VersionStateReady),
+			ver("v2", modeldockv1alpha1.VersionStateReady)))).To(Succeed())
+		lora := model("fin-lora", "pub", modeldockv1alpha1.ModelVersion{
+			Version: "r32-v1", State: modeldockv1alpha1.VersionStateReady,
 			Digest:              "sha256:" + strings.Repeat("a", 64),
 			UnsafeSerialization: true,
 		})
-		lora.Spec.ArtifactType = modelhubv1alpha1.ArtifactTypeLoRAAdapter
-		lora.Spec.BaseModelRef = &modelhubv1alpha1.ModelReference{Name: "qwen3-32b", Version: "v1"}
+		lora.Spec.ArtifactType = modeldockv1alpha1.ArtifactTypeLoRAAdapter
+		lora.Spec.BaseModelRef = &modeldockv1alpha1.ModelReference{Name: "qwen3-32b", Version: "v1"}
 		Expect(k8sClient.Create(ctx, lora)).To(Succeed())
 		Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
 			Name: tenant, Labels: map[string]string{selLabel: "true"}}})).To(Succeed())
@@ -126,7 +126,7 @@ var _ = Describe("Pod mutator", Ordered, func() {
 		p := podWith(tenant, "")
 		Expect(k8sClient.Create(ctx, p)).To(Succeed())
 		Expect(p.Spec.Volumes).To(BeEmpty())
-		Expect(p.Annotations).NotTo(HaveKey(modelhubv1alpha1.AnnotationInjected))
+		Expect(p.Annotations).NotTo(HaveKey(modeldockv1alpha1.AnnotationInjected))
 	})
 
 	It("merges models of one pool into a single read-only volume", func() {
@@ -139,14 +139,14 @@ var _ = Describe("Pod mutator", Ordered, func() {
 
 		Expect(p.Spec.Volumes).To(HaveLen(1))
 		v := p.Spec.Volumes[0]
-		Expect(v.Name).To(Equal("modelhub-pool-pub"))
-		Expect(v.PersistentVolumeClaim.ClaimName).To(Equal("modelhub-pool-pub"))
+		Expect(v.Name).To(Equal("modeldock-pool-pub"))
+		Expect(v.PersistentVolumeClaim.ClaimName).To(Equal("modeldock-pool-pub"))
 		Expect(v.PersistentVolumeClaim.ReadOnly).To(BeTrue())
 
 		for _, c := range p.Spec.Containers {
 			Expect(c.VolumeMounts).To(ConsistOf(
-				corev1.VolumeMount{Name: "modelhub-pool-pub", MountPath: "/models/qwen", SubPath: "qwen3-8b/v1", ReadOnly: true},
-				corev1.VolumeMount{Name: "modelhub-pool-pub", MountPath: "/models/bge", SubPath: "bge-m3/2026Q4", ReadOnly: true},
+				corev1.VolumeMount{Name: "modeldock-pool-pub", MountPath: "/models/qwen", SubPath: "qwen3-8b/v1", ReadOnly: true},
+				corev1.VolumeMount{Name: "modeldock-pool-pub", MountPath: "/models/bge", SubPath: "bge-m3/2026Q4", ReadOnly: true},
 			))
 			Expect(envOf(c)).To(Equal(map[string]string{
 				"MODEL_QWEN3_8B_DIR": "/models/qwen",
@@ -155,9 +155,9 @@ var _ = Describe("Pod mutator", Ordered, func() {
 		}
 		Expect(p.Spec.InitContainers[0].VolumeMounts).To(BeEmpty())
 
-		Expect(p.Annotations[modelhubv1alpha1.AnnotationInjected]).To(Equal("true"))
-		var resolved []modelhubv1alpha1.ResolvedMount
-		Expect(json.Unmarshal([]byte(p.Annotations[modelhubv1alpha1.AnnotationResolved]), &resolved)).To(Succeed())
+		Expect(p.Annotations[modeldockv1alpha1.AnnotationInjected]).To(Equal("true"))
+		var resolved []modeldockv1alpha1.ResolvedMount
+		Expect(json.Unmarshal([]byte(p.Annotations[modeldockv1alpha1.AnnotationResolved]), &resolved)).To(Succeed())
 		Expect(resolved).To(HaveLen(2))
 		Expect(resolved[1].Version).To(Equal("2026Q4"))
 	})
@@ -173,8 +173,8 @@ var _ = Describe("Pod mutator", Ordered, func() {
 			"MODEL_QWEN3_32B_DIR": "/models/base",
 			"MODEL_FIN_LORA_DIR":  "/models/lora",
 		}))
-		var resolved []modelhubv1alpha1.ResolvedMount
-		Expect(json.Unmarshal([]byte(p.Annotations[modelhubv1alpha1.AnnotationResolved]), &resolved)).To(Succeed())
+		var resolved []modeldockv1alpha1.ResolvedMount
+		Expect(json.Unmarshal([]byte(p.Annotations[modeldockv1alpha1.AnnotationResolved]), &resolved)).To(Succeed())
 		Expect(resolved[0].ArtifactType).To(Equal("FullWeight"))
 		Expect(resolved[1].ArtifactType).To(Equal("LoRAAdapter"))
 		Expect(resolved[1].Digest).To(HavePrefix("sha256:"))
@@ -199,8 +199,8 @@ var _ = Describe("Pod mutator", Ordered, func() {
 		p := podWith(tenant, `[{"pool":"pub","mountPath":"/models"}]`)
 		Expect(k8sClient.Create(ctx, p)).To(Succeed())
 		Expect(p.Spec.Containers[0].VolumeMounts).To(ConsistOf(
-			corev1.VolumeMount{Name: "modelhub-pool-pub", MountPath: "/models", ReadOnly: true}))
-		Expect(envOf(p.Spec.Containers[0])).To(HaveKeyWithValue("MODELHUB_POOL_PUB_DIR", "/models"))
+			corev1.VolumeMount{Name: "modeldock-pool-pub", MountPath: "/models", ReadOnly: true}))
+		Expect(envOf(p.Spec.Containers[0])).To(HaveKeyWithValue("MODELDOCK_POOL_PUB_DIR", "/models"))
 	})
 
 	It("mounts every available pool for the wildcard", func() {
@@ -208,9 +208,9 @@ var _ = Describe("Pod mutator", Ordered, func() {
 		Expect(k8sClient.Create(ctx, p)).To(Succeed())
 		Expect(p.Spec.Volumes).To(HaveLen(2))
 		Expect(p.Spec.Containers[0].VolumeMounts).To(ConsistOf(
-			corev1.VolumeMount{Name: "modelhub-pool-pub", MountPath: "/models/pub", ReadOnly: true},
-			corev1.VolumeMount{Name: "modelhub-pool-pub2", MountPath: "/models/pub2", ReadOnly: true}))
-		Expect(envOf(p.Spec.Containers[0])).To(HaveKeyWithValue("MODELHUB_MODELS_DIR", "/models"))
+			corev1.VolumeMount{Name: "modeldock-pool-pub", MountPath: "/models/pub", ReadOnly: true},
+			corev1.VolumeMount{Name: "modeldock-pool-pub2", MountPath: "/models/pub2", ReadOnly: true}))
+		Expect(envOf(p.Spec.Containers[0])).To(HaveKeyWithValue("MODELDOCK_MODELS_DIR", "/models"))
 		Expect(p.Spec.Containers[1].VolumeMounts).To(BeEmpty())
 	})
 
@@ -253,13 +253,13 @@ var _ = Describe("Pod mutator", Ordered, func() {
 			p.Spec.Containers[0].VolumeMounts = []corev1.VolumeMount{{Name: "scratch", MountPath: "/data/tmp"}}
 		}),
 		Entry("conflicting volume name", tenant, `[{"pool":"pub","mountPath":"/data"}]`, "already has a volume", func(p *corev1.Pod) {
-			p.Spec.Volumes = []corev1.Volume{{Name: "modelhub-pool-pub", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}
+			p.Spec.Volumes = []corev1.Volume{{Name: "modeldock-pool-pub", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}
 		}),
 		Entry("forged injected annotation bypass", tenant, `[{"name":"nope","mountPath":"/models"}]`, "reserved and cannot be set", func(p *corev1.Pod) {
-			p.Annotations[modelhubv1alpha1.AnnotationInjected] = "true"
+			p.Annotations[modeldockv1alpha1.AnnotationInjected] = "true"
 		}),
 		Entry("forged resolved annotation", tenant, `[{"name":"bge-m3","mountPath":"/models"}]`, "reserved and cannot be set", func(p *corev1.Pod) {
-			p.Annotations[modelhubv1alpha1.AnnotationResolved] = `[{"kind":"Pool","pool":"pub","mountPath":"/models"}]`
+			p.Annotations[modeldockv1alpha1.AnnotationResolved] = `[{"kind":"Pool","pool":"pub","mountPath":"/models"}]`
 		}),
 		Entry("excluded namespace", "kube-system", `[{"name":"bge-m3","mountPath":"/models"}]`, "excluded", nil),
 		Entry("system subpath shadowing", tenant, `[{"name":"bge-m3","mountPath":"/etc/ld.so.preload"}]`, "system directory", nil),
@@ -274,7 +274,7 @@ var _ = Describe("Pod mutator", Ordered, func() {
 				Name: "sneaky",
 				VolumeSource: corev1.VolumeSource{
 					PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
-						ClaimName: "modelhub-pool-pub",
+						ClaimName: "modeldock-pool-pub",
 						ReadOnly:  false,
 					},
 				},
@@ -285,7 +285,7 @@ var _ = Describe("Pod mutator", Ordered, func() {
 				Name: "sneaky",
 				VolumeSource: corev1.VolumeSource{
 					PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
-						ClaimName: "modelhub-pool-pub",
+						ClaimName: "modeldock-pool-pub",
 						ReadOnly:  true,
 					},
 				},
@@ -302,13 +302,13 @@ var _ = Describe("Pod mutator", Ordered, func() {
 var _ = Describe("CRD validating webhooks", func() {
 	It("requires tenant-managed pools to isolate storage roots by {namespace}", func() {
 		p := pool("tenant-pool-bad")
-		p.Spec.Purpose = modelhubv1alpha1.PoolPurposeTenantManaged
+		p.Spec.Purpose = modeldockv1alpha1.PoolPurposeTenantManaged
 		err := k8sClient.Create(ctx, p)
 		Expect(err).To(HaveOccurred())
 		Expect(err.Error()).To(ContainSubstring("must contain {namespace}"))
 
 		pGood := pool("tenant-pool-ok")
-		pGood.Spec.Purpose = modelhubv1alpha1.PoolPurposeTenantManaged
+		pGood.Spec.Purpose = modeldockv1alpha1.PoolPurposeTenantManaged
 		pGood.Spec.Source.NFS.Path = "/tenants/{namespace}/published"
 		Expect(k8sClient.Create(ctx, pGood)).To(Succeed())
 	})
@@ -324,9 +324,9 @@ var _ = Describe("CRD validating webhooks", func() {
 		apPool.Spec.NamespaceSelector = &metav1.LabelSelector{MatchLabels: map[string]string{"ws": "on"}}
 		Expect(k8sClient.Create(ctx, apPool)).To(Succeed())
 
-		v1 := ver("v1", modelhubv1alpha1.VersionStateReady)
+		v1 := ver("v1", modeldockv1alpha1.VersionStateReady)
 		v1.Digest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-		v1.ServingProfile = &modelhubv1alpha1.ServingProfile{
+		v1.ServingProfile = &modeldockv1alpha1.ServingProfile{
 			RecommendedEngine:         "vllm",
 			RecommendedTensorParallel: 4,
 			MaxPositionEmbeddings:     32768,
@@ -334,23 +334,23 @@ var _ = Describe("CRD validating webhooks", func() {
 		}
 		cm := model("llama-gated", "ap-pool", v1)
 		cm.Spec.DefaultVersion = "v1"
-		cm.Spec.AccessPolicy = &modelhubv1alpha1.ModelAccessPolicy{
+		cm.Spec.AccessPolicy = &modeldockv1alpha1.ModelAccessPolicy{
 			NamespaceSelector:        &metav1.LabelSelector{MatchLabels: map[string]string{"compliance": "llama"}},
 			RequireLicenseAcceptance: true,
 		}
 		Expect(k8sClient.Create(ctx, cm)).To(Succeed())
 
 		// Create a completed ModelWarmup to test soft affinity injection.
-		wu := &modelhubv1alpha1.ModelWarmup{
+		wu := &modeldockv1alpha1.ModelWarmup{
 			ObjectMeta: metav1.ObjectMeta{Name: "wu-llama"},
-			Spec: modelhubv1alpha1.ModelWarmupSpec{
-				ModelRef:  modelhubv1alpha1.ModelReference{Name: "llama-gated", Version: "v1"},
+			Spec: modeldockv1alpha1.ModelWarmupSpec{
+				ModelRef:  modeldockv1alpha1.ModelReference{Name: "llama-gated", Version: "v1"},
 				Namespace: "ws-approved",
 			},
 		}
 		Expect(k8sClient.Create(ctx, wu)).To(Succeed())
 		wu.Status.WarmedNodes = 1
-		wu.Status.NodeLabelKey = "modelhub.scclabs.dev/warmed-abcdef123456"
+		wu.Status.NodeLabelKey = "modeldock.scclabs.dev/warmed-abcdef123456"
 		Expect(k8sClient.Status().Update(ctx, wu)).To(Succeed())
 
 		// Denied without license acceptance.
@@ -358,7 +358,7 @@ var _ = Describe("CRD validating webhooks", func() {
 			ObjectMeta: metav1.ObjectMeta{
 				Name: "p-no-lic", Namespace: "ws-approved",
 				Annotations: map[string]string{
-					modelhubv1alpha1.AnnotationMounts: `[{"name":"llama-gated","mountPath":"/models/llama","injectServingEnv":true}]`,
+					modeldockv1alpha1.AnnotationMounts: `[{"name":"llama-gated","mountPath":"/models/llama","injectServingEnv":true}]`,
 				},
 			},
 			Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "c", Image: "busybox"}}},
@@ -370,9 +370,9 @@ var _ = Describe("CRD validating webhooks", func() {
 		// Allowed with license acceptance; verify serving env, has-mounts label, and soft warmup affinity.
 		pAllowed := pDenied.DeepCopy()
 		pAllowed.Name = "p-ok-lic"
-		pAllowed.Annotations[modelhubv1alpha1.AnnotationAcceptLicense] = "llama-gated"
+		pAllowed.Annotations[modeldockv1alpha1.AnnotationAcceptLicense] = "llama-gated"
 		Expect(k8sClient.Create(ctx, pAllowed)).To(Succeed())
-		Expect(pAllowed.Labels[modelhubv1alpha1.LabelHasMounts]).To(Equal("true"))
+		Expect(pAllowed.Labels[modeldockv1alpha1.LabelHasMounts]).To(Equal("true"))
 		envMap := map[string]string{}
 		for _, e := range pAllowed.Spec.Containers[0].Env {
 			envMap[e.Name] = e.Value
@@ -388,20 +388,20 @@ var _ = Describe("CRD validating webhooks", func() {
 
 		// Namespaced Model on TenantManaged pool.
 		tPool := pool("tm-pool")
-		tPool.Spec.Purpose = modelhubv1alpha1.PoolPurposeTenantManaged
+		tPool.Spec.Purpose = modeldockv1alpha1.PoolPurposeTenantManaged
 		tPool.Spec.NamespaceSelector = &metav1.LabelSelector{MatchLabels: map[string]string{"ws": "on"}}
 		tPool.Spec.Source.NFS.Path = "/tenants/{namespace}/published"
 		Expect(k8sClient.Create(ctx, tPool)).To(Succeed())
 
-		nm := &modelhubv1alpha1.Model{
+		nm := &modeldockv1alpha1.Model{
 			ObjectMeta: metav1.ObjectMeta{Name: "priv-adapter", Namespace: "ws-approved"},
-			Spec: modelhubv1alpha1.ModelSpec{
+			Spec: modeldockv1alpha1.ModelSpec{
 				DisplayName:    "Private LoRA",
 				PoolRef:        "tm-pool",
-				ArtifactType:   modelhubv1alpha1.ArtifactTypeLoRAAdapter,
-				BaseModelRef:   &modelhubv1alpha1.ModelReference{Name: "llama-gated", Version: "v1"},
+				ArtifactType:   modeldockv1alpha1.ArtifactTypeLoRAAdapter,
+				BaseModelRef:   &modeldockv1alpha1.ModelReference{Name: "llama-gated", Version: "v1"},
 				DefaultVersion: "v1",
-				Versions:       []modelhubv1alpha1.ModelVersion{ver("v1", modelhubv1alpha1.VersionStateReady)},
+				Versions:       []modeldockv1alpha1.ModelVersion{ver("v1", modeldockv1alpha1.VersionStateReady)},
 			},
 		}
 		Expect(k8sClient.Create(ctx, nm)).To(Succeed())
@@ -410,8 +410,8 @@ var _ = Describe("CRD validating webhooks", func() {
 			ObjectMeta: metav1.ObjectMeta{
 				Name: "p-tenant-model", Namespace: "ws-approved",
 				Annotations: map[string]string{
-					modelhubv1alpha1.AnnotationAcceptLicense: "true",
-					modelhubv1alpha1.AnnotationMounts:        `[{"name":"llama-gated","mountPath":"/models/base"},{"kind":"Model","name":"priv-adapter","mountPath":"/models/lora"}]`,
+					modeldockv1alpha1.AnnotationAcceptLicense: "true",
+					modeldockv1alpha1.AnnotationMounts:        `[{"name":"llama-gated","mountPath":"/models/base"},{"kind":"Model","name":"priv-adapter","mountPath":"/models/lora"}]`,
 				},
 			},
 			Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "c", Image: "busybox"}}},
@@ -420,11 +420,11 @@ var _ = Describe("CRD validating webhooks", func() {
 		Expect(pTenant.Spec.Volumes).To(HaveLen(2))
 
 		// S1: ModelSyncJob rejects hostPath volume source and forbidden namespace.
-		badSyncHostPath := &modelhubv1alpha1.ModelSyncJob{
+		badSyncHostPath := &modeldockv1alpha1.ModelSyncJob{
 			ObjectMeta: metav1.ObjectMeta{Name: "sync-hostpath", Namespace: "default"},
-			Spec: modelhubv1alpha1.ModelSyncJobSpec{
+			Spec: modeldockv1alpha1.ModelSyncJobSpec{
 				PoolRef: "ap-pool", ModelName: "m1", Version: "v1",
-				Source:         modelhubv1alpha1.SyncSourceSpec{Provider: modelhubv1alpha1.SyncProviderS3, Bucket: "b"},
+				Source:         modeldockv1alpha1.SyncSourceSpec{Provider: modeldockv1alpha1.SyncProviderS3, Bucket: "b"},
 				RWVolumeSource: corev1.VolumeSource{HostPath: &corev1.HostPathVolumeSource{Path: "/"}},
 			},
 		}
@@ -443,11 +443,11 @@ var _ = Describe("CRD validating webhooks", func() {
 		Expect(err.Error()).To(ContainSubstring(`only allowed in namespace "default"`))
 
 		// S2: ModelWarmup rejects CustomCommand without command and unselected namespace.
-		badWU := &modelhubv1alpha1.ModelWarmup{
+		badWU := &modeldockv1alpha1.ModelWarmup{
 			ObjectMeta: metav1.ObjectMeta{Name: "wu-bad-cmd"},
-			Spec: modelhubv1alpha1.ModelWarmupSpec{
-				ModelRef:  modelhubv1alpha1.ModelReference{Name: "llama-gated", Version: "v1"},
-				Mode:      modelhubv1alpha1.WarmupModeCustomCommand,
+			Spec: modeldockv1alpha1.ModelWarmupSpec{
+				ModelRef:  modeldockv1alpha1.ModelReference{Name: "llama-gated", Version: "v1"},
+				Mode:      modeldockv1alpha1.WarmupModeCustomCommand,
 				Namespace: "ws-approved",
 			},
 		}
@@ -458,12 +458,12 @@ var _ = Describe("CRD validating webhooks", func() {
 		// S3: Namespaced Model rejects namespace not selected by TenantManaged pool.
 		nsUnselected := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "ws-unselected"}}
 		Expect(k8sClient.Create(ctx, nsUnselected)).To(Succeed())
-		badModel := &modelhubv1alpha1.Model{
+		badModel := &modeldockv1alpha1.Model{
 			ObjectMeta: metav1.ObjectMeta{Name: "priv-denied", Namespace: "ws-unselected"},
-			Spec: modelhubv1alpha1.ModelSpec{
+			Spec: modeldockv1alpha1.ModelSpec{
 				DisplayName: "Denied",
 				PoolRef:     "tm-pool",
-				Versions:    []modelhubv1alpha1.ModelVersion{ver("v1", modelhubv1alpha1.VersionStatePreparing)},
+				Versions:    []modeldockv1alpha1.ModelVersion{ver("v1", modeldockv1alpha1.VersionStatePreparing)},
 			},
 		}
 		err = k8sClient.Create(ctx, badModel)
@@ -473,7 +473,7 @@ var _ = Describe("CRD validating webhooks", func() {
 
 	It("rejects unknown volume handle placeholders", func() {
 		p := pool("bad-template")
-		p.Spec.Source = modelhubv1alpha1.PoolVolumeSource{CSI: &modelhubv1alpha1.CSIPoolSource{
+		p.Spec.Source = modeldockv1alpha1.PoolVolumeSource{CSI: &modeldockv1alpha1.CSIPoolSource{
 			Driver: "x.csi", VolumeHandleTemplate: "{namespace}-{cluster}",
 		}}
 		err := k8sClient.Create(ctx, p)
@@ -482,7 +482,7 @@ var _ = Describe("CRD validating webhooks", func() {
 	})
 
 	It("requires an existing pool", func() {
-		err := k8sClient.Create(ctx, model("orphan", "missing-pool", ver("v1", modelhubv1alpha1.VersionStateReady)))
+		err := k8sClient.Create(ctx, model("orphan", "missing-pool", ver("v1", modeldockv1alpha1.VersionStateReady)))
 		Expect(err).To(HaveOccurred())
 		Expect(err.Error()).To(ContainSubstring(`"missing-pool" not found`))
 	})
@@ -494,34 +494,34 @@ var _ = Describe("CRD validating webhooks", func() {
 		p.Spec.NamespaceSelector = &metav1.LabelSelector{MatchLabels: map[string]string{"none": "none"}}
 		Expect(k8sClient.Create(ctx, p)).To(Succeed())
 		Expect(k8sClient.Create(ctx, model("ref-base", "ref-pool",
-			ver("v1", modelhubv1alpha1.VersionStateReady)))).To(Succeed())
-		refLora := model("ref-lora", "ref-pool", ver("r1", modelhubv1alpha1.VersionStateReady))
-		refLora.Spec.ArtifactType = modelhubv1alpha1.ArtifactTypeLoRAAdapter
-		refLora.Spec.BaseModelRef = &modelhubv1alpha1.ModelReference{Name: "ref-base", Version: "v1"}
+			ver("v1", modeldockv1alpha1.VersionStateReady)))).To(Succeed())
+		refLora := model("ref-lora", "ref-pool", ver("r1", modeldockv1alpha1.VersionStateReady))
+		refLora.Spec.ArtifactType = modeldockv1alpha1.ArtifactTypeLoRAAdapter
+		refLora.Spec.BaseModelRef = &modeldockv1alpha1.ModelReference{Name: "ref-base", Version: "v1"}
 		Expect(k8sClient.Create(ctx, refLora)).To(Succeed())
 
-		err := k8sClient.Create(ctx, func() *modelhubv1alpha1.ClusterModel {
-			m := model("lora-missing-base", "ref-pool", ver("v1", modelhubv1alpha1.VersionStatePreparing))
-			m.Spec.ArtifactType = modelhubv1alpha1.ArtifactTypeLoRAAdapter
-			m.Spec.BaseModelRef = &modelhubv1alpha1.ModelReference{Name: "nope", Version: "v1"}
+		err := k8sClient.Create(ctx, func() *modeldockv1alpha1.ClusterModel {
+			m := model("lora-missing-base", "ref-pool", ver("v1", modeldockv1alpha1.VersionStatePreparing))
+			m.Spec.ArtifactType = modeldockv1alpha1.ArtifactTypeLoRAAdapter
+			m.Spec.BaseModelRef = &modeldockv1alpha1.ModelReference{Name: "nope", Version: "v1"}
 			return m
 		}())
 		Expect(err).To(HaveOccurred())
 		Expect(err.Error()).To(ContainSubstring(`ClusterModel "nope" not found`))
 
-		err = k8sClient.Create(ctx, func() *modelhubv1alpha1.ClusterModel {
-			m := model("draft-on-lora", "ref-pool", ver("v1", modelhubv1alpha1.VersionStatePreparing))
-			m.Spec.ArtifactType = modelhubv1alpha1.ArtifactTypeDraftModel
-			m.Spec.BaseModelRef = &modelhubv1alpha1.ModelReference{Name: "ref-lora", Version: "r1"}
+		err = k8sClient.Create(ctx, func() *modeldockv1alpha1.ClusterModel {
+			m := model("draft-on-lora", "ref-pool", ver("v1", modeldockv1alpha1.VersionStatePreparing))
+			m.Spec.ArtifactType = modeldockv1alpha1.ArtifactTypeDraftModel
+			m.Spec.BaseModelRef = &modeldockv1alpha1.ModelReference{Name: "ref-lora", Version: "r1"}
 			return m
 		}())
 		Expect(err).To(HaveOccurred())
 		Expect(err.Error()).To(ContainSubstring("not FullWeight"))
 
-		err = k8sClient.Create(ctx, func() *modelhubv1alpha1.ClusterModel {
-			m := model("lora-bad-version", "ref-pool", ver("v1", modelhubv1alpha1.VersionStatePreparing))
-			m.Spec.ArtifactType = modelhubv1alpha1.ArtifactTypeLoRAAdapter
-			m.Spec.BaseModelRef = &modelhubv1alpha1.ModelReference{Name: "ref-base", Version: "v9"}
+		err = k8sClient.Create(ctx, func() *modeldockv1alpha1.ClusterModel {
+			m := model("lora-bad-version", "ref-pool", ver("v1", modeldockv1alpha1.VersionStatePreparing))
+			m.Spec.ArtifactType = modeldockv1alpha1.ArtifactTypeLoRAAdapter
+			m.Spec.BaseModelRef = &modeldockv1alpha1.ModelReference{Name: "ref-base", Version: "v9"}
 			return m
 		}())
 		Expect(err).To(HaveOccurred())
@@ -533,10 +533,10 @@ var _ = Describe("CRD validating webhooks", func() {
 		// Select no tenant so the wildcard spec does not see this pool.
 		p3.Spec.NamespaceSelector = &metav1.LabelSelector{MatchLabels: map[string]string{"none": "none"}}
 		Expect(k8sClient.Create(ctx, p3)).To(Succeed())
-		d := model("immutable", "pub3", ver("v1", modelhubv1alpha1.VersionStateReady), ver("v2", modelhubv1alpha1.VersionStatePreparing))
+		d := model("immutable", "pub3", ver("v1", modeldockv1alpha1.VersionStateReady), ver("v2", modeldockv1alpha1.VersionStatePreparing))
 		Expect(k8sClient.Create(ctx, d)).To(Succeed())
 
-		cur := &modelhubv1alpha1.ClusterModel{}
+		cur := &modeldockv1alpha1.ClusterModel{}
 		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(d), cur)).To(Succeed())
 		cur.Spec.Versions = cur.Spec.Versions[1:]
 		err := k8sClient.Update(ctx, cur)
@@ -544,13 +544,13 @@ var _ = Describe("CRD validating webhooks", func() {
 		Expect(err.Error()).To(ContainSubstring("cannot be removed"))
 
 		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(d), cur)).To(Succeed())
-		cur.Spec.Versions[0].State = modelhubv1alpha1.VersionStatePreparing
+		cur.Spec.Versions[0].State = modeldockv1alpha1.VersionStatePreparing
 		err = k8sClient.Update(ctx, cur)
 		Expect(err).To(HaveOccurred())
 		Expect(err.Error()).To(ContainSubstring("cannot go back to Preparing"))
 
 		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(d), cur)).To(Succeed())
-		cur.Spec.Versions[0].State = modelhubv1alpha1.VersionStateDeprecated
+		cur.Spec.Versions[0].State = modeldockv1alpha1.VersionStateDeprecated
 		cur.Spec.Versions = cur.Spec.Versions[:1]
 		Expect(k8sClient.Update(ctx, cur)).To(Succeed())
 	})
@@ -559,12 +559,12 @@ var _ = Describe("CRD validating webhooks", func() {
 		p := pool("unsafe-pool")
 		p.Spec.NamespaceSelector = &metav1.LabelSelector{MatchLabels: map[string]string{"none": "none"}}
 		Expect(k8sClient.Create(ctx, p)).To(Succeed())
-		m := model("pickle-model", "unsafe-pool", modelhubv1alpha1.ModelVersion{
-			Version: "v1", State: modelhubv1alpha1.VersionStateReady, UnsafeSerialization: true,
+		m := model("pickle-model", "unsafe-pool", modeldockv1alpha1.ModelVersion{
+			Version: "v1", State: modeldockv1alpha1.VersionStateReady, UnsafeSerialization: true,
 		})
 		Expect(k8sClient.Create(ctx, m)).To(Succeed())
 
-		cur := &modelhubv1alpha1.ClusterModel{}
+		cur := &modeldockv1alpha1.ClusterModel{}
 		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(m), cur)).To(Succeed())
 		cur.Spec.Versions[0].UnsafeSerialization = false
 		err := k8sClient.Update(ctx, cur)
@@ -586,7 +586,7 @@ var _ = Describe("CRD validating webhooks", func() {
 		Expect(err.Error()).To(ContainSubstring("clean absolute path"))
 
 		badSecret := pool("bad-csi-secret")
-		badSecret.Spec.Source = modelhubv1alpha1.PoolVolumeSource{CSI: &modelhubv1alpha1.CSIPoolSource{
+		badSecret.Spec.Source = modeldockv1alpha1.PoolVolumeSource{CSI: &modeldockv1alpha1.CSIPoolSource{
 			Driver:               "csi.juicefs.com",
 			NodePublishSecretRef: &corev1.SecretReference{Name: "only-name"},
 		}}

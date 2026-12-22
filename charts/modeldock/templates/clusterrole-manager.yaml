@@ -2,9 +2,9 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ include "modelhub.fullname" . }}-manager
+  name: {{ include "modeldock.fullname" . }}-manager
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
 rules:
 - apiGroups:
   - ""
@@ -57,7 +57,7 @@ rules:
   - create
   - patch
 - apiGroups:
-  - modelhub.scclabs.dev
+  - modeldock.scclabs.dev
   resources:
   - clustermodelpools
   - modelsyncjobs
@@ -69,14 +69,14 @@ rules:
   - update
   - watch
 - apiGroups:
-  - modelhub.scclabs.dev
+  - modeldock.scclabs.dev
   resources:
   - clustermodelpools/finalizers
   - modelwarmups/finalizers
   verbs:
   - update
 - apiGroups:
-  - modelhub.scclabs.dev
+  - modeldock.scclabs.dev
   resources:
   - clustermodelpools/status
   - clustermodels/status
@@ -88,7 +88,7 @@ rules:
   - patch
   - update
 - apiGroups:
-  - modelhub.scclabs.dev
+  - modeldock.scclabs.dev
   resources:
   - clustermodels
   verbs:
@@ -99,7 +99,7 @@ rules:
   - update
   - watch
 - apiGroups:
-  - modelhub.scclabs.dev
+  - modeldock.scclabs.dev
   resources:
   - models
   verbs:

@@ -7,7 +7,7 @@ metadata:
   name: serving-vllm-0
   namespace: ws-demo
   annotations:
-    modelhub.scclabs.dev/mounts: |
+    modeldock.scclabs.dev/mounts: |
       [
         {"name": "qwen3-32b-instruct", "version": "v1", "mountPath": "/models/base"},
         {"name": "finance-qwen3-lora", "version": "r32-v1", "mountPath": "/models/lora-finance"}

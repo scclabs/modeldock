@@ -1,15 +1,15 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "modelhub.fullname" . }}
+  name: {{ include "modeldock.fullname" . }}
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "modelhub.labels" . | nindent 4 }}
+    {{- include "modeldock.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.replicaCount }}
   selector:
     matchLabels:
-      {{- include "modelhub.selectorLabels" . | nindent 6 }}
+      {{- include "modeldock.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       annotations:
@@ -18,12 +18,12 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
       labels:
-        {{- include "modelhub.selectorLabels" . | nindent 8 }}
+        {{- include "modeldock.selectorLabels" . | nindent 8 }}
         {{- with .Values.podLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:
-      serviceAccountName: {{ include "modelhub.serviceAccountName" . }}
+      serviceAccountName: {{ include "modeldock.serviceAccountName" . }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -38,7 +38,7 @@ spec:
       terminationGracePeriodSeconds: 10
       containers:
         - name: manager
-          image: {{ include "modelhub.image" . }}
+          image: {{ include "modeldock.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: [/manager]
           args:
@@ -48,13 +48,13 @@ spec:
             - --metrics-bind-address=:{{ .Values.metrics.port }}
             {{- end }}
             - --webhook-port={{ .Values.webhook.port }}
-            - --excluded-namespaces={{ include "modelhub.excludedNamespaces" . | fromJsonArray | join "," }}
+            - --excluded-namespaces={{ include "modeldock.excludedNamespaces" . | fromJsonArray | join "," }}
             - --cert-rotation={{ not .Values.webhook.certManager.enabled }}
-            - --cert-secret={{ include "modelhub.certSecret" . }}
-            - --cert-service-name={{ include "modelhub.webhookService" . }}
-            - --mutating-webhook-configuration={{ include "modelhub.mutatingName" . }}
-            - --validating-webhook-configuration={{ include "modelhub.validatingName" . }}
-            - --publish-image={{ include "modelhub.image" . }}
+            - --cert-secret={{ include "modeldock.certSecret" . }}
+            - --cert-service-name={{ include "modeldock.webhookService" . }}
+            - --mutating-webhook-configuration={{ include "modeldock.mutatingName" . }}
+            - --validating-webhook-configuration={{ include "modeldock.validatingName" . }}
+            - --publish-image={{ include "modeldock.image" . }}
             - --sync-namespace={{ .Values.syncNamespace | default .Release.Namespace }}
             - --zap-log-level={{ .Values.logLevel }}
           env:
@@ -101,7 +101,7 @@ spec:
         # Filled by cert-controller (default) or cert-manager; kubelet syncs updates.
         - name: cert
           secret:
-            secretName: {{ include "modelhub.certSecret" . }}
+            secretName: {{ include "modeldock.certSecret" . }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
@@ -122,5 +122,5 @@ spec:
                 topologyKey: kubernetes.io/hostname
                 labelSelector:
                   matchLabels:
-                    {{- include "modelhub.selectorLabels" . | nindent 20 }}
+                    {{- include "modeldock.selectorLabels" . | nindent 20 }}
       {{- end }}

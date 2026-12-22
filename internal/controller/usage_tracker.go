@@ -25,12 +25,12 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
-	"github.com/scclabs/modelhub/internal/metrics"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
+	"github.com/scclabs/modeldock/internal/metrics"
 )
 
 type usageModelKey struct {
-	kind      modelhubv1alpha1.MountKind
+	kind      modeldockv1alpha1.MountKind
 	namespace string // empty for ClusterModel
 	name      string
 }
@@ -100,7 +100,7 @@ func (t *UsageTracker) ObservePod(pod *corev1.Pod) []usageModelKey {
 
 // TargetsForPod ensures pod is recorded in the incremental tracker (parsing at most once)
 // and returns the model keys matching kind that should be reconciled.
-func (t *UsageTracker) TargetsForPod(pod *corev1.Pod, kind modelhubv1alpha1.MountKind) []usageModelKey {
+func (t *UsageTracker) TargetsForPod(pod *corev1.Pod, kind modeldockv1alpha1.MountKind) []usageModelKey {
 	if pod == nil {
 		return nil
 	}
@@ -128,7 +128,7 @@ func (t *UsageTracker) TargetsForPod(pod *corev1.Pod, kind modelhubv1alpha1.Moun
 	return out
 }
 
-func filterUsageKeys(in []usageModelKey, kind modelhubv1alpha1.MountKind) []usageModelKey {
+func filterUsageKeys(in []usageModelKey, kind modeldockv1alpha1.MountKind) []usageModelKey {
 	var out []usageModelKey
 	for _, k := range in {
 		if k.kind == kind {
@@ -172,9 +172,9 @@ func (t *UsageTracker) DeletePod(uid types.UID) []usageModelKey {
 }
 
 // Get returns a sorted snapshot of active VersionUsage for a model in O(V) (zero PodList).
-func (t *UsageTracker) Get(kind modelhubv1alpha1.MountKind, namespace, name string) []modelhubv1alpha1.VersionUsage {
+func (t *UsageTracker) Get(kind modeldockv1alpha1.MountKind, namespace, name string) []modeldockv1alpha1.VersionUsage {
 	mk := usageModelKey{kind: kind, name: name}
-	if kind == modelhubv1alpha1.MountKindModel {
+	if kind == modeldockv1alpha1.MountKindModel {
 		mk.namespace = namespace
 	}
 	t.mu.RLock()
@@ -184,10 +184,10 @@ func (t *UsageTracker) Get(kind modelhubv1alpha1.MountKind, namespace, name stri
 		return nil
 	}
 	now := metav1.Now()
-	out := make([]modelhubv1alpha1.VersionUsage, 0, len(vers))
+	out := make([]modeldockv1alpha1.VersionUsage, 0, len(vers))
 	for ver, n := range vers {
 		if n > 0 {
-			out = append(out, modelhubv1alpha1.VersionUsage{
+			out = append(out, modeldockv1alpha1.VersionUsage{
 				Version:     ver,
 				ActivePods:  n,
 				LastUpdated: &now,
@@ -195,7 +195,7 @@ func (t *UsageTracker) Get(kind modelhubv1alpha1.MountKind, namespace, name stri
 		}
 	}
 	t.mu.RUnlock()
-	slices.SortFunc(out, func(a, b modelhubv1alpha1.VersionUsage) int {
+	slices.SortFunc(out, func(a, b modeldockv1alpha1.VersionUsage) int {
 		if a.Version < b.Version {
 			return -1
 		}
@@ -208,11 +208,11 @@ func (t *UsageTracker) Get(kind modelhubv1alpha1.MountKind, namespace, name stri
 }
 
 func extractPodUsageKeys(pod *corev1.Pod) []usageVersionKey {
-	raw := pod.Annotations[modelhubv1alpha1.AnnotationResolved]
+	raw := pod.Annotations[modeldockv1alpha1.AnnotationResolved]
 	if raw == "" {
 		return nil
 	}
-	var resolved []modelhubv1alpha1.ResolvedMount
+	var resolved []modeldockv1alpha1.ResolvedMount
 	if err := json.Unmarshal([]byte(raw), &resolved); err != nil {
 		return nil
 	}
@@ -223,12 +223,12 @@ func extractPodUsageKeys(pod *corev1.Pod) []usageVersionKey {
 		if rm.Name == "" || rm.Version == "" {
 			continue
 		}
-		kind := modelhubv1alpha1.MountKind(rm.Kind)
-		if kind != modelhubv1alpha1.MountKindClusterModel && kind != modelhubv1alpha1.MountKindModel {
+		kind := modeldockv1alpha1.MountKind(rm.Kind)
+		if kind != modeldockv1alpha1.MountKindClusterModel && kind != modeldockv1alpha1.MountKindModel {
 			continue
 		}
 		mk := usageModelKey{kind: kind, name: rm.Name}
-		if kind == modelhubv1alpha1.MountKindModel {
+		if kind == modeldockv1alpha1.MountKindModel {
 			mk.namespace = pod.Namespace
 		}
 		vk := usageVersionKey{model: mk, version: rm.Version}

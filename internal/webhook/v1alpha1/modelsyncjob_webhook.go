@@ -27,17 +27,17 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	modelhubv1alpha1 "github.com/scclabs/modelhub/api/v1alpha1"
+	modeldockv1alpha1 "github.com/scclabs/modeldock/api/v1alpha1"
 )
 
 // SetupModelSyncJobWebhookWithManager registers the ModelSyncJob validator.
 func SetupModelSyncJobWebhookWithManager(mgr ctrl.Manager, syncNamespace string) error {
-	return ctrl.NewWebhookManagedBy(mgr, &modelhubv1alpha1.ModelSyncJob{}).
+	return ctrl.NewWebhookManagedBy(mgr, &modeldockv1alpha1.ModelSyncJob{}).
 		WithValidator(&ModelSyncJobValidator{Client: mgr.GetClient(), SyncNamespace: syncNamespace}).
 		Complete()
 }
 
-// +kubebuilder:webhook:path=/validate-modelhub-scclabs-dev-v1alpha1-modelsyncjob,mutating=false,failurePolicy=fail,sideEffects=None,groups=modelhub.scclabs.dev,resources=modelsyncjobs,verbs=create;update,versions=v1alpha1,name=vmodelsyncjob-v1alpha1.modelhub.scclabs.dev,admissionReviewVersions=v1
+// +kubebuilder:webhook:path=/validate-modeldock-scclabs-dev-v1alpha1-modelsyncjob,mutating=false,failurePolicy=fail,sideEffects=None,groups=modeldock.scclabs.dev,resources=modelsyncjobs,verbs=create;update,versions=v1alpha1,name=vmodelsyncjob-v1alpha1.modeldock.scclabs.dev,admissionReviewVersions=v1
 
 // ModelSyncJobValidator validates ModelSyncJob specs.
 type ModelSyncJobValidator struct {
@@ -46,7 +46,7 @@ type ModelSyncJobValidator struct {
 }
 
 // ValidateCreate implements admission.Validator.
-func (v *ModelSyncJobValidator) ValidateCreate(ctx context.Context, obj *modelhubv1alpha1.ModelSyncJob) (admission.Warnings, error) {
+func (v *ModelSyncJobValidator) ValidateCreate(ctx context.Context, obj *modeldockv1alpha1.ModelSyncJob) (admission.Warnings, error) {
 	start := time.Now()
 	err := v.validate(ctx, obj)
 	recordValidatingMetric("modelsyncjob", start, err)
@@ -54,7 +54,7 @@ func (v *ModelSyncJobValidator) ValidateCreate(ctx context.Context, obj *modelhu
 }
 
 // ValidateUpdate implements admission.Validator.
-func (v *ModelSyncJobValidator) ValidateUpdate(ctx context.Context, _, newObj *modelhubv1alpha1.ModelSyncJob) (admission.Warnings, error) {
+func (v *ModelSyncJobValidator) ValidateUpdate(ctx context.Context, _, newObj *modeldockv1alpha1.ModelSyncJob) (admission.Warnings, error) {
 	if !newObj.DeletionTimestamp.IsZero() {
 		return nil, nil
 	}
@@ -65,11 +65,11 @@ func (v *ModelSyncJobValidator) ValidateUpdate(ctx context.Context, _, newObj *m
 }
 
 // ValidateDelete implements admission.Validator.
-func (v *ModelSyncJobValidator) ValidateDelete(_ context.Context, _ *modelhubv1alpha1.ModelSyncJob) (admission.Warnings, error) {
+func (v *ModelSyncJobValidator) ValidateDelete(_ context.Context, _ *modeldockv1alpha1.ModelSyncJob) (admission.Warnings, error) {
 	return nil, nil
 }
 
-func (v *ModelSyncJobValidator) validate(ctx context.Context, obj *modelhubv1alpha1.ModelSyncJob) error {
+func (v *ModelSyncJobValidator) validate(ctx context.Context, obj *modeldockv1alpha1.ModelSyncJob) error {
 	// S1: Restrict ModelSyncJob to the configured admin namespace.
 	if v.SyncNamespace != "" && obj.Namespace != v.SyncNamespace {
 		return fmt.Errorf("ModelSyncJob is only allowed in namespace %q", v.SyncNamespace)
@@ -89,7 +89,7 @@ func (v *ModelSyncJobValidator) validate(ctx context.Context, obj *modelhubv1alp
 	if allowedCount != 1 || vol.HostPath != nil || vol.EmptyDir != nil || vol.Secret != nil || vol.ConfigMap != nil {
 		return fmt.Errorf("spec.rwVolumeSource must set exactly one of persistentVolumeClaim, nfs, or csi (hostPath and other sources are forbidden)")
 	}
-	pool := &modelhubv1alpha1.ClusterModelPool{}
+	pool := &modeldockv1alpha1.ClusterModelPool{}
 	if err := v.Client.Get(ctx, types.NamespacedName{Name: obj.Spec.PoolRef}, pool); err != nil {
 		if apierrors.IsNotFound(err) {
 			return fmt.Errorf("spec.poolRef: ClusterModelPool %q not found", obj.Spec.PoolRef)
@@ -100,7 +100,7 @@ func (v *ModelSyncJobValidator) validate(ctx context.Context, obj *modelhubv1alp
 		return fmt.Errorf("spec.poolRef: ClusterModelPool %q is being deleted", obj.Spec.PoolRef)
 	}
 	// B2: If target ClusterModel already exists, poolRef must match.
-	cm := &modelhubv1alpha1.ClusterModel{}
+	cm := &modeldockv1alpha1.ClusterModel{}
 	if err := v.Client.Get(ctx, types.NamespacedName{Name: obj.Spec.ModelName}, cm); err == nil {
 		if cm.Spec.PoolRef != obj.Spec.PoolRef {
 			return fmt.Errorf("spec.poolRef %q does not match existing ClusterModel %q poolRef %q",
@@ -110,11 +110,11 @@ func (v *ModelSyncJobValidator) validate(ctx context.Context, obj *modelhubv1alp
 		return err
 	}
 	switch obj.Spec.Source.Provider {
-	case modelhubv1alpha1.SyncProviderS3:
+	case modeldockv1alpha1.SyncProviderS3:
 		if obj.Spec.Source.Bucket == "" {
 			return fmt.Errorf("spec.source.bucket is required when provider is S3")
 		}
-	case modelhubv1alpha1.SyncProviderHuggingFace, modelhubv1alpha1.SyncProviderModelScope, modelhubv1alpha1.SyncProviderOCI:
+	case modeldockv1alpha1.SyncProviderHuggingFace, modeldockv1alpha1.SyncProviderModelScope, modeldockv1alpha1.SyncProviderOCI:
 		if obj.Spec.Source.RepoID == "" {
 			return fmt.Errorf("spec.source.repoID is required when provider is %s", obj.Spec.Source.Provider)
 		}

@@ -1,18 +1,18 @@
 # Download a model from HuggingFace into staging/ and publish it. Runs in an
 # operator namespace with a read-write mount of the pool storage root (the
 # directory that contains staging/, published/ and blobs/) and a service
-# account bound to the modelhub-admin ClusterRole.
+# account bound to the modeldock-admin ClusterRole.
 apiVersion: batch/v1
 kind: Job
 metadata:
   name: publish-qwen3-32b-instruct-v1
-  namespace: modelhub-system
+  namespace: modeldock-system
 spec:
   backoffLimit: 2
   template:
     spec:
       restartPolicy: Never
-      serviceAccountName: modelhub-publisher
+      serviceAccountName: modeldock-publisher
       securityContext:
         runAsNonRoot: true
         seccompProfile:
@@ -21,13 +21,13 @@ spec:
       # two steps.
       initContainers:
         - name: download
-          image: ghcr.io/scclabs/modelhub:latest
+          image: ghcr.io/scclabs/modeldock:latest
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
           command:
-            - /modelhub-publish
+            - /modeldock-publish
             - download
             - --root=/store
             - --model=qwen3-32b-instruct
@@ -44,13 +44,13 @@ spec:
               mountPath: /store
       containers:
         - name: publish
-          image: ghcr.io/scclabs/modelhub:latest
+          image: ghcr.io/scclabs/modeldock:latest
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
           command:
-            - /modelhub-publish
+            - /modeldock-publish
             - publish
             - --root=/store
             - --model=qwen3-32b-instruct
@@ -65,4 +65,4 @@ spec:
         - name: store
           nfs:
             server: 10.0.0.10
-            path: /allflash/modelhub/public
+            path: /allflash/modeldock/public

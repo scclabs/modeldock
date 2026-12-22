@@ -51,7 +51,7 @@ type ModelWarmupSpec struct {
 	// +optional
 	NodeSelector map[string]string `json:"nodeSelector,omitempty"`
 
-	// mode selects PageCache (default, sequential read via modelhub-publish warmup) or CustomCommand.
+	// mode selects PageCache (default, sequential read via modeldock-publish warmup) or CustomCommand.
 	// +kubebuilder:default=PageCache
 	// +optional
 	Mode WarmupMode `json:"mode,omitempty"`
@@ -98,7 +98,7 @@ type ModelWarmupStatus struct {
 	// +optional
 	WarmedNodes int32 `json:"warmedNodes"`
 
-	// nodeLabelKey is the node label applied to warmed nodes (modelhub.scclabs.dev/warmed-<hash>).
+	// nodeLabelKey is the node label applied to warmed nodes (modeldock.scclabs.dev/warmed-<hash>).
 	// +optional
 	NodeLabelKey string `json:"nodeLabelKey,omitempty"`
 

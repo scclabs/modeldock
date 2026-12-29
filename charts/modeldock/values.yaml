@@ -48,14 +48,6 @@ admissionPolicy:
   exemptGroups:
     - system:masters
 
-rbac:
-  modelViewer:
-    # Binds the model viewer ClusterRole to system:authenticated so every
-    # user can list public models.
-    bindAuthenticated: false
-    # Optional extra labels on the model-viewer ClusterRole (e.g. for custom RBAC aggregation).
-    additionalLabels: {}
-
 # Namespace allowed to run ModelSyncJobs. Defaults to the release namespace.
 syncNamespace: ""
 

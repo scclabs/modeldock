@@ -13,7 +13,9 @@ helm install modeldock oci://ghcr.io/scclabs/charts/modeldock \
   --namespace modeldock-system --create-namespace
 ```
 
-Chart 安装五个 CRD、管理器 Deployment（默认 2 副本 + `--leader-elect`）、Service、Mutating/Validating Webhook 配置、Webhook 证书、`ValidatingAdmissionPolicy`、RBAC（manager / model-viewer / admin）与可选 PDB。默认由内置 cert-controller 生成、轮转自签证书并注入 `caBundle`；设置 `webhook.certManager.enabled=true` 改用 cert-manager。
+Chart 安装五个 CRD、管理器 Deployment（默认 2 副本 + `--leader-elect`）、Service、Mutating/Validating Webhook 配置、Webhook 证书、`ValidatingAdmissionPolicy`、算子与平台管理员 RBAC（manager / admin）以及可选 PDB。默认由内置 cert-controller 生成、轮转自签证书并注入 `caBundle`；设置 `webhook.certManager.enabled=true` 改用 cert-manager。
+
+> 租户与模型目录（`ClusterModelPool` / `ClusterModel` / `Model`）的只读或使用 RBAC 不内置在 `modeldock` Chart 中，请按需在外部 RBAC 体系中配置（例如通过 `workspace` Chart 的 `rbac.extraAggregatedRoles` 或独立的 `ClusterRole` / `RoleBinding`）。
 
 验证安装：
 
@@ -36,8 +38,6 @@ kubectl -n modeldock-system logs deploy/modeldock | tail
 | `systemExcludedNamespaces` | `kube-system`、`kube-public`、`kube-node-lease` | 永不投影、永不变异的 Namespace；发布所在 Namespace 总会被追加 |
 | `admissionPolicy.enabled` | `true` | 部署保护受管 PV/PVC 的 `ValidatingAdmissionPolicy` |
 | `admissionPolicy.exemptGroups` | `[system:masters]` | 仍可修改/删除受管卷的组（控制器与 kube-system ServiceAccount 始终放行） |
-| `rbac.modelViewer.bindAuthenticated` | `false` | 把只读 ClusterRole 绑定到 `system:authenticated` |
-| `rbac.modelViewer.additionalLabels` | `{}` | 为只读 ClusterRole 追加自定义标签（可用于外部 RBAC 聚合） |
 | `syncNamespace` | `""`（默认 release Namespace） | 允许运行 `ModelSyncJob` 的管理员命名空间 |
 | `metrics.enabled` / `metrics.port` | `false` / `8443` | 控制器指标（HTTPS + authn/authz，开启时自动创建 `metrics-reader` ClusterRole 与 Service） |
 | `metrics.serviceMonitor.enabled` / `metrics.prometheusRule.enabled` | `false` / `false` | 渲染 Prometheus Operator `ServiceMonitor` 与内置 `PrometheusRule` 告警 |

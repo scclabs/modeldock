@@ -15,7 +15,7 @@
 
 | 维度 | 审计发现的核心问题数 | 代表性问题（已定位至源码） |
 |---|---|---|
-| **外部项目解耦** | 3 类 | `charts/modeldock/templates/rbac.yaml` 硬编码 `workspace.scclabs.dev/aggregate-to-member`；`api/v1alpha1/common_types.go` 耦合 `TrainTaskReference`/`TrainPilot`/`DevBox`/`infersvc`；`config/samples/` 耦合内部产品命名 |
+| **外部项目解耦** | 3 类 | `charts/modeldock/templates/rbac.yaml` 耦合租户只读/聚合角色；`api/v1alpha1/common_types.go` 耦合 `TrainTaskReference`/`TrainPilot`/`DevBox`/`infersvc`；`config/samples/` 耦合内部产品命名 |
 | **简化与历史清理** | 4 类 | `internal/projector/projector.go` 并存 `PoolTemplate` 与旧 `Projection`；`clustermodel_controller.go` 与 `model_controller.go` 大量重复；`pod_webhook.go` 重复解析逻辑；`docs/recommended-features-plan.md` 规划态残留 |
 | **实现与文档一致性** | 5 类 | `README.md` 与 `docs/*.md` 仍只描述 2 个 CRD，遗漏 `Model`/`ModelSyncJob`/`ModelWarmup`、`accessPolicy`、`injectServingEnv`、`gc/verify/promote/export/warmup`、`kubectl-modeldock` 与 `metrics.*` |
 | **性能/资源/规模** | 6 大瓶颈 | `computeVersionUsage` $O(M \times P)$ 全量 List+JSON 反序列化；`attachWarmupHints` 每次 Pod 准入全量 List `ModelWarmup`；`CacheOptions()` 未裁剪 `Node` 与 `batch/v1.Job`（10k 节点/100k Job 下 GB 级 RSS 爆炸）；指标时序泄漏 |
@@ -26,11 +26,11 @@
 
 ## 2. 模块一：外部项目解耦方案
 
-### 2.1 Helm RBAC 聚合标签去耦
-- **现状问题**：`charts/modeldock/values.yaml` 与 `charts/modeldock/templates/rbac.yaml` 硬编码了 `rbac.modelViewer.aggregateToWorkspaceMember: true` 与 `workspace.scclabs.dev/aggregate-to-member: view`。
+### 2.1 Helm 租户 RBAC 解耦（Thin-Operator 模式）
+- **现状问题**：此前 Chart 在 `charts/modeldock/values.yaml` 与 `charts/modeldock/templates/rbac.yaml` 中维护了租户只读 ClusterRole 及外部平台聚合标签。
 - **实施方案**：
-  - 移除 `rbac.modelViewer.aggregateToWorkspaceMember`，替换为通用的 `rbac.modelViewer.additionalLabels: {}`（默认空对象）。
-  - 外部平台如需聚合只读权限，只需在 `values.yaml` 覆盖时传入 `rbac.modelViewer.additionalLabels`，`modeldock` 本身不感知任何外部 API Group。
+  - 彻底移除租户/终端用户只读 ClusterRole 及相关 `values.yaml` 配置，Chart 仅保留算子运行与平台管理员 RBAC（`manager` / `webhook-config` / 可选 `metrics-reader` / `admin`）。
+  - 租户与模型目录 RBAC 由外部按需配置（例如通过 `workspace` Chart 的 `rbac.extraAggregatedRoles` 或独立 `ClusterRole`/`RoleBinding`），`modeldock` 本身保持轻量算子，不感知任何外部租户权限模型。
 
 ### 2.2 API 血缘字段通用化
 - **现状问题**：`api/v1alpha1/common_types.go` 中：
@@ -78,7 +78,7 @@
 | `README.md` | 更新 CRD 概览表（5 个 CRD：`ClusterModelPool`/`ClusterModel`/`Model`/`ModelSyncJob`/`ModelWarmup`）、`kubectl-modeldock` 与多源同步能力 |
 | `docs/architecture.md` | 补充 `Model`（租户隔离根目录）、`ModelSyncJob`、`ModelWarmup` 架构图与机制；更新 `MountRequest`（`kind: Model`、`injectServingEnv`）与 `modeldock.scclabs.dev/accept-license`、`has-mounts` 标签说明；明确区分“独立 Pool 硬隔离”与“`accessPolicy` 准入软控制” |
 | `docs/crd.md` | 完整记录 `TenantManaged` 池隔离规则、`ClusterModel.spec.accessPolicy`、`status.versionUsage`，以及 `Model`、`ModelSyncJob`、`ModelWarmup` 规格与准入规则 |
-| `docs/deployment.md` | 更新 `values.yaml`（`metrics.serviceMonitor`/`prometheusRule`、`rbac.modelViewer.additionalLabels`、`syncNamespace`、`--publish-image`）；补充 `modeldock-publish` 全部子命令（`gc`/`verify`/`promote`/`export`/`warmup` 及 S3/OCI 下载）与 `kubectl-modeldock` 用法 |
+| `docs/deployment.md` | 更新 `values.yaml`（`metrics.serviceMonitor`/`prometheusRule`、`syncNamespace`、`--publish-image` 及外部租户/目录 RBAC 说明）；补充 `modeldock-publish` 全部子命令（`gc`/`verify`/`promote`/`export`/`warmup` 及 S3/OCI 下载）与 `kubectl-modeldock` 用法 |
 | `docs/development.md` | 更新目录结构、新增 `hack/e2e/run-features.sh` 端到端测试说明、`make build` 产物清单（含 `kubectl-modeldock`） |
 
 ### 4.2 自动化一致性门禁（CI）

@@ -114,39 +114,6 @@ subjects:
     name: {{ include "modeldock.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
 ---
-# Read-only access to the model catalog. Pools and models are cluster
-# scoped, so a namespaced RoleBinding to "view" does not grant it.
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: {{ include "modeldock.fullname" . }}-model-viewer
-  labels:
-    {{- include "modeldock.labels" . | nindent 4 }}
-    {{- with .Values.rbac.modelViewer.additionalLabels }}
-    {{- toYaml . | nindent 4 }}
-    {{- end }}
-rules:
-  - apiGroups: [modeldock.scclabs.dev]
-    resources: [clustermodelpools, clustermodels, models]
-    verbs: [get, list, watch]
-{{- if .Values.rbac.modelViewer.bindAuthenticated }}
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: {{ include "modeldock.fullname" . }}-model-viewer
-  labels:
-    {{- include "modeldock.labels" . | nindent 4 }}
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: {{ include "modeldock.fullname" . }}-model-viewer
-subjects:
-  - apiGroup: rbac.authorization.k8s.io
-    kind: Group
-    name: system:authenticated
-{{- end }}
----
 # For platform administrators and the console backend.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole

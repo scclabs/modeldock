@@ -173,7 +173,7 @@
 
 3. **安全考量**：
    - `ModelSyncJob` 仅部署在受控的管理员 Namespace（如 `modeldock-system`），不暴露给普通租户，避免租户滥用读写卷与外网 Token；
-   - RBAC 单独划分 `modeldock-publisher` Role，与普通 `model-viewer` 严格隔离。
+   - RBAC 将管理员/发布权限与租户只读权限严格隔离（租户与目录只读 RBAC 由外部管理，例如通过 `workspace` `rbac.extraAggregatedRoles` 配置）。
 
 #### 3.3.3 涉及变更与验收标准
 - **新增/修改文件**：`api/v1alpha1/modelsyncjob_types.go`、`internal/hub/s3.go`、`internal/hub/oci.go`、`internal/controller/modelsyncjob_controller.go`、`internal/webhook/v1alpha1/modelsyncjob_webhook.go`、`charts/modeldock/templates/`。
